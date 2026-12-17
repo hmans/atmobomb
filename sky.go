@@ -5,7 +5,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	"io"
 	"net/http"
 	"net/url"
@@ -13,6 +15,8 @@ import (
 	"strings"
 	"time"
 )
+
+var errRecordNotFound = errors.New("record not found")
 
 const appView = "https://public.api.bsky.app/xrpc/"
 
@@ -25,6 +29,10 @@ func request(ctx context.Context, endpoint, token string, body, out any) error {
 }
 
 func requestHeaders(ctx context.Context, endpoint, token string, body, out any, headers *http.Header) error {
+	return sendRequest(ctx, endpoint, token, body, out, headers, client.Do)
+}
+
+func sendRequest(ctx context.Context, endpoint, token string, body, out any, headers *http.Header, do func(*http.Request) (*http.Response, error)) error {
 	method := "GET"
 	var data []byte
 	if body != nil {
@@ -46,7 +54,7 @@ func requestHeaders(ctx context.Context, endpoint, token string, body, out any, 
 		if body != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
-		res, err := client.Do(req)
+		res, err := do(req)
 		if err != nil {
 			return err
 		}
@@ -68,6 +76,9 @@ func requestHeaders(ctx context.Context, endpoint, token string, body, out any, 
 		if res.StatusCode != 200 {
 			var e struct{ Error string }
 			_ = dec.Decode(&e)
+			if e.Error == "RecordNotFound" && (res.StatusCode == 400 || res.StatusCode == 404) {
+				return errRecordNotFound
+			}
 			return fmt.Errorf("%s: HTTP %d %s", req.URL.Path, res.StatusCode, e.Error)
 		}
 		if headers != nil {
@@ -114,17 +125,28 @@ func account(ctx context.Context, handle string) (sky, error) {
 	return sky{}, fmt.Errorf("no trusted Bluesky PDS for account")
 }
 
+func (s sky) writer(ctx context.Context, login *loginData, method syntax.NSID) (func(*http.Request) (*http.Response, error), error) {
+	if err := login.check(s); err != nil {
+		return nil, err
+	}
+	session, err := login.resume(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("cannot resume OAuth session. Run atmobomb login")
+	}
+	return func(req *http.Request) (*http.Response, error) {
+		res, err := session.DoWithAuth(client, req, method)
+		if err != nil && strings.Contains(err.Error(), "refresh OAuth tokens") {
+			return nil, fmt.Errorf("OAuth refresh failed. Run atmobomb login")
+		}
+		return res, err
+	}, nil
+}
+
 // Require the same repository commit for the follow check and each write.
-func (s sky) block(ctx context.Context, db *sql.DB, password string, ids []string, progress report) (int, error) {
-	if password == "" {
-		return 0, fmt.Errorf("set BSKY_APP_PASSWORD")
-	}
-	var session struct{ DID, AccessJwt string }
-	if err := request(ctx, s.base+"com.atproto.server.createSession", "", obj{"identifier": s.did, "password": password}, &session); err != nil {
+func (s sky) block(ctx context.Context, db *sql.DB, login loginData, ids []string, progress report, run *blockRun) (int, error) {
+	do, err := s.writer(ctx, &login, "com.atproto.repo.applyWrites")
+	if err != nil {
 		return 0, err
-	}
-	if session.DID != s.did || session.AccessJwt == "" {
-		return 0, fmt.Errorf("session mismatch")
 	}
 	g, err := s.snapshot(ctx, db, beforeBlock, progress)
 	if err != nil {
@@ -161,7 +183,7 @@ func (s sky) block(ctx context.Context, db *sql.DB, password string, ids []strin
 			Commit  struct{ CID string }
 			Results []receipt
 		}
-		err = request(ctx, s.base+"com.atproto.repo.applyWrites", session.AccessJwt, obj{"repo": s.did, "swapCommit": g.head, "writes": batch}, &result)
+		err = sendRequest(ctx, s.base+"com.atproto.repo.applyWrites", "", obj{"repo": s.did, "swapCommit": g.head, "writes": batch}, &result, nil, do)
 		if err != nil {
 			return n, err
 		}
@@ -170,11 +192,14 @@ func (s sky) block(ctx context.Context, db *sql.DB, password string, ids []strin
 		g.head = result.Commit.CID
 		g.blocked = append(g.blocked, added...)
 		// A cancellation cannot roll back a batch that the server confirmed.
-		if err = g.save(context.WithoutCancel(ctx), db, s.did, added, result.Results); err != nil {
+		if err = g.saveBatch(context.WithoutCancel(ctx), db, s.did, added, result.Results, run); err != nil {
 			return n, fmt.Errorf("could not save confirmed blocks: %w", err)
 		}
 		progress.update(apply, n, total, fmt.Sprintf("%d confirmed", n))
 		writes = writes[len(batch):]
+		if login.saveErr != nil {
+			return n, fmt.Errorf("session update failed. Run atmobomb login: %w", login.saveErr)
+		}
 		if result.Commit.CID == "" && len(writes) > 0 {
 			return n, fmt.Errorf("missing next commit")
 		}

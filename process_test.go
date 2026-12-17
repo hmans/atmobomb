@@ -345,7 +345,7 @@ func TestCenteredScan(t *testing.T) {
 }
 
 func TestMarquee(t *testing.T) {
-	if titleWord != "ATOMBOMB" {
+	if titleWord != "ATMOBOMB" {
 		t.Fatal(titleWord)
 	}
 	for _, height := range []int{7, 9, 11} {

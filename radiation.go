@@ -46,7 +46,11 @@ func (a *application) countdownView(elapsed time.Duration) tea.View {
 	if a.mode == modeLive {
 		mode = "LIVE"
 	}
-	title := fmt.Sprintf("%s · %d selected", mode, len(a.pending))
+	n := len(a.pending)
+	if a.plan != nil {
+		n = a.plan.ready
+	}
+	title := fmt.Sprintf("%s · %d selected", mode, n)
 	if a.mode == modeLive && a.owner != "" && ansi.StringWidth(title+a.owner)+3 <= w {
 		title = clean(a.owner) + " · " + title
 	}

@@ -1,36 +1,44 @@
-# atombomb
+# atmobomb
 
 Review Bluesky replies in your terminal and block accounts in bulk.
-Atombomb skips people you follow. **The default is a dry run.**
+**Live by default.** Confirmed blocks are public. Atmobomb skips people you follow.
 
 ```sh
 mise install
-go build -o atombomb .
-./atombomb --demo
+go build -o atmobomb .
+./atmobomb --demo
 ```
 
-Copy [atombomb.example.toml](atombomb.example.toml) to `atombomb.toml`, set
+Copy [atmobomb.example.toml](atmobomb.example.toml) to `atmobomb.toml`, set
 `handle`, and paste a Bluesky post URL in place of `POST_URL`.
 
 ```sh
-./atombomb POST_URL
+./atmobomb --dry-run POST_URL
 ```
 
+For live use, run `./atmobomb login` and approve **Create** and **Delete** for
+`app.bsky.graph.block`. Sign in again if you previously granted only Create.
+Then run `./atmobomb POST_URL`.
+
+The system keyring stores one OAuth session. Use `atmobomb whoami` to
+check the saved account and `atmobomb logout` to sign out. Dry runs skip login.
+
 With `OPENROUTER_API_KEY` set, scans send text and images to OpenRouter
-and can cost money, even in a dry run. Use `--local` to skip OpenRouter.
+and can cost money, even in a dry run. Use `--dry-run --local` to simulate without OpenRouter.
+`--local` alone still allows live blocks.
 
-Reopen a thread to review saved replies while Atombomb checks for updates.
+Reopen a thread to review saved replies while Atmobomb checks for updates.
 New candidates start unselected. Live blocks wait for a successful refresh.
-Use `--cached` to skip the update.
+Use `--cached` to skip the update and force a dry run.
 
-Atombomb caches follows and blocks for six hours across threads. Run
-`atombomb sync` to refresh both lists now. Atombomb always checks follows
+Atmobomb caches follows and blocks for six hours across threads. Run
+`atmobomb sync` to refresh both lists now. Atmobomb always checks follows
 again before it blocks anyone.
 
 The meter, number and sort order use the highest rule or BAD score (0–1).
 A dash means no score. **s** saves an account to your local safe list,
-even in a dry run. Use `atombomb safe` to list entries and
-`atombomb safe remove DID` to remove one.
+even in a dry run. Use `atmobomb safe` to list entries and
+`atmobomb safe remove DID` to remove one.
 
 Use **↑ ↓** to move and **Space** to select. **Enter** toggles details below
 the list. **PgUp/PgDn** scrolls them. **o** opens the post in your browser.
@@ -52,6 +60,18 @@ it discounts similarity common in your library. It never selects accounts.
 **+** ignores a meme, **-** preselects matching
 accounts and **0** resets the rating. Other rules still apply.
 
-Press **Ctrl+B** and confirm with **Enter**. **Esc** cancels the three-second
-countdown. To apply public blocks, set `BSKY_APP_PASSWORD` to a Bluesky app
-password and run `./atombomb --live POST_URL`.
+**Ctrl+B** checks the selection. **Enter** starts a three-second countdown.
+**Esc** cancels. Dry runs check fresh follows, cached blocks and the safe list.
+With `--cached`, the check uses local data only.
+
+After a simulation, **r** clears the selection and returns to the thread.
+**u** restores the selection and marks the run undone. **q** quits.
+`atmobomb history [ID]` shows local dry runs and their reasons.
+`atmobomb undo [ID]` marks a simulation undone (default is the latest active run).
+Without `--live`, neither history command changes Bluesky.
+
+Use `atmobomb history --live` to find a block run and
+`atmobomb history --live 12` to inspect run 12. `atmobomb undo --live 12`
+asks before removing blocks. Omit the ID for the latest active run.
+Only unchanged records with matching local receipts are eligible.
+After an interruption, repeat the command with the same ID to resume.

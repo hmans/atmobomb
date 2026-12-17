@@ -11,7 +11,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-//go:embed atombomb.example.toml
+//go:embed atmobomb.example.toml
 var defaults []byte
 
 type rule struct {
@@ -51,7 +51,7 @@ type policy struct {
 func config(path string) (policy, error) {
 	explicit := path != ""
 	if !explicit {
-		path = "atombomb.toml"
+		path = "atmobomb.toml"
 	}
 	b, err := os.ReadFile(path)
 	if !explicit && os.IsNotExist(err) {

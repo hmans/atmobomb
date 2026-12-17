@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"os"
 	"sync"
 	"time"
 
@@ -62,8 +61,9 @@ type scanned struct {
 }
 
 type written struct {
-	n   int
-	err error
+	runID int64
+	n     int
+	err   error
 }
 
 type pulse struct{}
@@ -104,7 +104,7 @@ type application struct {
 	cancel                 context.CancelFunc
 	db                     *sql.DB
 	server                 sky
-	link, key              string
+	link, key, loginDID    string
 	all, still, cancelling bool
 	started, burst         time.Time
 	countdownStart         time.Time
@@ -134,6 +134,9 @@ func (a *application) scan() scanned {
 	s, err := account(ctx, a.owner)
 	if err != nil {
 		return scanned{err: err}
+	}
+	if a.mode == modeLive && s.did != a.loginDID {
+		return scanned{err: fmt.Errorf("account mismatch. Run atmobomb login for %s", clean(a.owner))}
 	}
 	log(connect, 0, 0, "Connected")
 	g, err := s.snapshot(ctx, a.db, forReview, log)
@@ -309,10 +312,24 @@ func (a *application) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.refreshPhoto()
 		}
 	}
-	if _, ok := msg.(pulse); ok && (a.phase == reviewing || a.phase == countdown) {
+	if _, ok := msg.(pulse); ok {
 		a.pulsePending = false
+		if a.phase != reviewing && a.phase != countdown {
+			return a, nil
+		}
 		a.beat++
 		return a, a.reviewPulse()
+	}
+	if v, ok := msg.(checked); ok {
+		if a.phase == reviewing && a.plan == v.plan && a.plan.checking {
+			a.plan.checking = false
+			if v.err != nil {
+				a.plan.failure = "Protection check failed"
+			} else {
+				a.plan.classify(v.graph)
+			}
+		}
+		return a, nil
 	}
 	if v, ok := msg.(refreshed); ok {
 		a.refreshResult = &v.scanned
@@ -367,8 +384,17 @@ func (a *application) reviewPulse() tea.Cmd {
 }
 
 func (a *application) updateReview(msg tea.Msg) (tea.Model, tea.Cmd) {
+	opening := len(a.pending) == 0
 	next, cmd := a.review.Update(msg)
 	a.review = next.(review)
+	if opening && len(a.pending) > 0 && a.mode != modeLive {
+		cmd = tea.Batch(cmd, a.preflight())
+	} else if len(a.pending) == 0 && a.plan != nil {
+		if a.plan.cancel != nil {
+			a.plan.cancel()
+		}
+		a.plan = nil
+	}
 	if !a.approved {
 		return a, tea.Batch(cmd, a.acceptRefresh(), a.reviewPulse())
 	}
@@ -413,24 +439,31 @@ func (a *application) updateCountdown(msg tea.Msg) (tea.Model, tea.Cmd) {
 	default:
 		return a, nil
 	}
-	a.phase = reviewing
-	a.pending = nil
 	a.flash("Countdown cancelled")
-	return a, tea.Batch(exit, a.acceptRefresh())
+	_, cmd := a.backToReview()
+	return a, tea.Batch(exit, cmd)
 }
 
 func (a *application) applySelection() (tea.Model, tea.Cmd) {
-	ids := a.ids()
 	if a.mode != modeLive {
-		a.summary = fmt.Sprintf("%d selected · no changes", len(ids))
-		return a.finale()
+		return a.simulate()
+	}
+	ids := a.ids()
+	run := &blockRun{thread: a.root.URI, reasons: map[string]string{}}
+	for _, i := range a.pending {
+		c := a.list[i]
+		run.reasons[c.did] = c.reason
 	}
 	a.phase = writing
 	a.started = time.Now()
-	a.progress.record(connect, 0, 0, "Signing in")
+	a.progress.record(connect, 0, 0, "Checking OAuth session")
 	return a, tea.Batch(tick(), func() tea.Msg {
-		n, err := a.server.block(a.ctx, a.db, os.Getenv("BSKY_APP_PASSWORD"), ids, a.progress.record)
-		return written{n, err}
+		l, err := currentLogin()
+		if err != nil {
+			return written{err: err}
+		}
+		n, err := a.server.block(a.ctx, a.db, l, ids, a.progress.record, run)
+		return written{n: n, err: err, runID: run.id}
 	})
 }
 
@@ -443,11 +476,21 @@ func (a *application) finishWrite(v written) (tea.Model, tea.Cmd) {
 	if v.n == 0 {
 		return a, tea.Quit
 	}
+	if v.runID > 0 {
+		a.summary += fmt.Sprintf(" · undo with atmobomb undo --live %d", v.runID)
+	}
 	return a.finale()
 }
 
 func (a *application) processKey(key string) (tea.Model, tea.Cmd) {
 	if a.phase == complete {
+		if a.plan != nil && a.mode != modeLive {
+			if !a.burst.IsZero() && key != "q" && key != "ctrl+c" && key != "r" && key != "u" {
+				a.burst = time.Time{}
+				return a, nil
+			}
+			return a.resultKey(key)
+		}
 		return a, tea.Quit
 	}
 	switch key {
@@ -475,10 +518,14 @@ func (a *application) animate(now time.Time) (tea.Model, tea.Cmd) {
 	case complete:
 		age := now.Sub(a.burst)
 		if a.burst.IsZero() {
-			return a, tea.Quit
+			return a, nil
 		}
 		a.radius, a.velocity = shock.Update(a.radius, a.velocity, 1)
 		if age >= 1850*time.Millisecond {
+			if a.plan != nil && a.mode != modeLive {
+				a.burst = time.Time{}
+				return a, nil
+			}
 			return a, tea.Quit
 		}
 	case writing: // Keep the protection and write progress moving.
@@ -499,6 +546,9 @@ func (a *application) animate(now time.Time) (tea.Model, tea.Cmd) {
 func (a *application) finale() (tea.Model, tea.Cmd) {
 	a.phase = complete
 	if a.still {
+		if a.plan != nil && a.mode != modeLive {
+			return a, nil
+		}
 		return a, tea.Quit
 	}
 	a.burst = time.Now()

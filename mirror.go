@@ -18,7 +18,7 @@ func openMirror() (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir = filepath.Join(dir, "atombomb")
+	dir = filepath.Join(dir, "atmobomb")
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -51,10 +51,23 @@ func openDatabase(path string) (*sql.DB, error) {
  CREATE TABLE IF NOT EXISTS account_sync (
    did TEXT PRIMARY KEY, synced INTEGER NOT NULL
  );
+ CREATE TABLE IF NOT EXISTS simulations (
+   id INTEGER PRIMARY KEY, owner TEXT NOT NULL, did TEXT NOT NULL, thread TEXT NOT NULL,
+   created INTEGER NOT NULL, ready INTEGER NOT NULL, skipped INTEGER NOT NULL,
+   targets BLOB NOT NULL, undone INTEGER
+ );
  CREATE TABLE IF NOT EXISTS block_history (
    id INTEGER PRIMARY KEY, account TEXT NOT NULL, subject TEXT NOT NULL,
    created_at TEXT NOT NULL, head TEXT NOT NULL, record_uri TEXT NOT NULL, record_cid TEXT NOT NULL
- );`)
+ );
+ CREATE TABLE IF NOT EXISTS live_blocks (
+ entry_id INTEGER PRIMARY KEY REFERENCES block_history(id), run_id INTEGER NOT NULL,
+ thread TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active'
+ );
+ CREATE INDEX IF NOT EXISTS live_run ON live_blocks(run_id);
+ INSERT OR IGNORE INTO live_blocks(entry_id,run_id,thread,reason,status)
+ SELECT id,id,'','',CASE WHEN record_uri='' OR record_cid='' THEN 'unverified' ELSE 'active' END
+ FROM block_history WHERE id NOT IN (SELECT entry_id FROM live_blocks);`)
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -111,7 +124,18 @@ func loadGraph(ctx context.Context, db *sql.DB, did string) (graph, bool, error)
 
 type receipt struct{ URI, CID string }
 
-func (g graph) save(ctx context.Context, db *sql.DB, did string, added []string, results []receipt) error {
+// The first confirmed history row identifies the run across all batches.
+type blockRun struct {
+	id      int64
+	thread  string
+	reasons map[string]string
+}
+
+func (g graph) save(ctx context.Context, db *sql.DB, did string) error {
+	return g.saveBatch(ctx, db, did, nil, nil, nil)
+}
+
+func (g graph) saveBatch(ctx context.Context, db *sql.DB, did string, added []string, results []receipt, run *blockRun) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -142,8 +166,22 @@ func (g graph) save(ctx context.Context, db *sql.DB, did string, added []string,
 		if len(results) == len(added) {
 			r = results[i]
 		}
-		_, err = tx.ExecContext(ctx, "INSERT INTO block_history(account,subject,created_at,head,record_uri,record_cid) VALUES(?,?,?,?,?,?)", did, subject, when, g.head, r.URI, r.CID)
+		row, err := tx.ExecContext(ctx, "INSERT INTO block_history(account,subject,created_at,head,record_uri,record_cid) VALUES(?,?,?,?,?,?)", did, subject, when, g.head, r.URI, r.CID)
 		if err != nil {
+			return err
+		}
+		id, err := row.LastInsertId()
+		if err != nil {
+			return err
+		}
+		if run.id == 0 {
+			run.id = id
+		}
+		status := "active"
+		if _, ok := blockKey(did, r.URI); !ok || r.CID == "" {
+			status = "unverified"
+		}
+		if _, err = tx.ExecContext(ctx, "INSERT INTO live_blocks(entry_id,run_id,thread,reason,status) VALUES(?,?,?,?,?)", id, run.id, run.thread, run.reasons[subject], status); err != nil {
 			return err
 		}
 	}
@@ -204,7 +242,7 @@ func (s sky) snapshot(ctx context.Context, db *sql.DB, mode syncMode, progress r
 			}
 		}
 		g.head = head
-		if err = g.save(ctx, db, s.did, nil, nil); err != nil {
+		if err = g.save(ctx, db, s.did); err != nil {
 			return graph{}, err
 		}
 		err = g.protect(ctx, db, s.did)

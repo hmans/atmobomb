@@ -2,7 +2,7 @@ package main
 
 import "math"
 
-const titleWord = "ATOMBOMB"
+const titleWord = "ATMOBOMB"
 const titleWidth = len(titleWord)*6 - 1
 
 func marquee(width, height int, seconds float64, finale bool) []string {

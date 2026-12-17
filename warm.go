@@ -43,6 +43,9 @@ func (a *application) savedReview(db *sql.DB) (scanned, bool) {
 	if db.QueryRowContext(ctx, "SELECT did,uri FROM review_sources WHERE owner=? AND path=?", a.owner, sourcePath(a.link)).Scan(&did, &uri) != nil {
 		return scanned{}, false
 	}
+	if a.mode == modeLive && a.loginDID != did {
+		return scanned{}, false
+	}
 	t, err := readSnapshot(ctx, db, uri)
 	if err != nil || !t.Snapshot {
 		return scanned{}, false
@@ -72,7 +75,7 @@ func (a *application) startPreview(result scanned) (tea.Model, tea.Cmd) {
 	}
 	// The UI replaces its review on each key press. Only share the synchronized
 	// meter and database with the scan, never the interactive model.
-	worker := &application{ctx: a.ctx, db: a.db, link: a.link, key: a.key, still: true,
+	worker := &application{ctx: a.ctx, db: a.db, link: a.link, key: a.key, loginDID: a.loginDID, still: true,
 		review: review{p: a.p, owner: a.owner, mode: a.mode, meter: a.meter}}
 	worker.p.preferences = nil
 	done := make(chan struct{})

@@ -57,7 +57,7 @@ func safeCommand(o *options) *cobra.Command {
 			if len(args) == 0 || len(args) == 2 && args[0] == "remove" && strings.HasPrefix(args[1], "did:") {
 				return nil
 			}
-			return fmt.Errorf("use atombomb safe or atombomb safe remove DID")
+			return fmt.Errorf("use atmobomb safe or atmobomb safe remove DID")
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := config(o.path)
@@ -66,7 +66,7 @@ func safeCommand(o *options) *cobra.Command {
 			}
 			handle := o.handle(p)
 			if handle == "" {
-				return fmt.Errorf("set handle in atombomb.toml or pass --account")
+				return fmt.Errorf("set handle in atmobomb.toml or pass --account")
 			}
 			ctx := cmd.Context()
 			owner, err := resolve(ctx, handle)

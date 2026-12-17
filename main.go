@@ -62,19 +62,19 @@ func demoReportThread() thread {
 }
 
 type options struct {
-	demo, live, local, all, still bool
-	cached                        bool
-	path, account, graphics       string
-	images                        *bool
+	demo, dryRun, local, all, still bool
+	cached                          bool
+	path, account, graphics         string
+	images                          *bool
 }
 
 func newCommand() *cobra.Command {
 	var o options
 	cmd := &cobra.Command{
-		Use:          "atombomb [flags] <Bluesky post URL>",
+		Use:          "atmobomb [flags] <Bluesky post URL>",
 		Short:        "Review a Bluesky thread and block selected accounts",
-		Long:         "Check a Bluesky thread for updates and review replies. Text and images use OpenRouter by default when a key is available. Dry runs can incur charges. Use --local to skip OpenRouter.",
-		Example:      "  atombomb --demo\n  atombomb https://bsky.app/profile/bsky.app/post/3n4sxk6gikc2n --local",
+		Long:         "Live by default. Run atmobomb login first. Confirmed blocks are public. Use --dry-run to simulate. OpenRouter can incur charges even in a dry run. Use --local to skip OpenRouter.",
+		Example:      "  atmobomb --demo\n  atmobomb --dry-run https://bsky.app/profile/bsky.app/post/3n4sxk6gikc2n --local",
 		SilenceUsage: true, SilenceErrors: true,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if o.demo {
@@ -96,17 +96,18 @@ func newCommand() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.BoolVar(&o.demo, "demo", false, "use offline sample data")
-	f.BoolVar(&o.live, "live", false, "fetch a fresh thread and allow confirmed blocks")
-	f.BoolVar(&o.local, "local", false, "use cached scores and local similarity without OpenRouter")
+	f.BoolVar(&o.dryRun, "dry-run", false, "simulate blocks and save a local receipt")
+	f.BoolVar(&o.local, "local", false, "skip OpenRouter, still allow live blocks unless --dry-run is set")
 	f.Bool("images", true, "include images in AI scoring (use --images=false for text only)")
 	f.StringVar(&o.graphics, "graphics", "auto", "terminal images: auto, kitty, or blocks")
 	f.BoolVar(&o.still, "no-motion", false, "disable animations and skip the demo intro")
 	f.BoolVar(&o.all, "all", false, "include accounts below thresholds")
-	f.BoolVar(&o.cached, "cached", false, "reuse a saved thread without refreshing posts or calling OpenRouter")
-	cmd.PersistentFlags().StringVar(&o.path, "config", "", "read TOML settings from this file (default ./atombomb.toml)")
+	f.BoolVar(&o.cached, "cached", false, "simulate with a saved thread, without refreshing posts or calling OpenRouter")
+	cmd.PersistentFlags().StringVar(&o.path, "config", "", "read TOML settings from this file (default ./atmobomb.toml)")
 	cmd.PersistentFlags().StringVar(&o.account, "account", "", "override the configured Bluesky handle")
-	cmd.MarkFlagsMutuallyExclusive("demo", "live", "cached")
-	cmd.AddCommand(safeCommand(&o), syncCommand(&o))
+	cmd.MarkFlagsMutuallyExclusive("demo", "cached")
+	cmd.AddCommand(authCommands(&o)...)
+	cmd.AddCommand(safeCommand(&o), syncCommand(&o), historyCommand(&o, false), historyCommand(&o, true))
 	return cmd
 }
 
@@ -120,7 +121,7 @@ func syncCommand(o *options) *cobra.Command {
 			}
 			handle := o.handle(p)
 			if handle == "" {
-				return fmt.Errorf("set handle in atombomb.toml or pass --account")
+				return fmt.Errorf("set handle in atmobomb.toml or pass --account")
 			}
 			ctx := cmd.Context()
 			s, err := account(ctx, handle)
@@ -147,6 +148,17 @@ func (o options) handle(p policy) string {
 	return cmp.Or(o.account, os.Getenv("BSKY_HANDLE"), p.Handle)
 }
 
+func (o options) mode() string {
+	switch {
+	case o.demo:
+		return modeDemo
+	case o.dryRun || o.cached:
+		return modeDry
+	default:
+		return modeLive
+	}
+}
+
 func (o options) run(parent context.Context, link string) error {
 	p, err := config(o.path)
 	if err != nil {
@@ -156,26 +168,32 @@ func (o options) run(parent context.Context, link string) error {
 		p.Images.Enabled = *o.images
 	}
 	handle := o.handle(p)
-	if !o.demo && handle == "" {
-		return fmt.Errorf("set handle in atombomb.toml or pass --account")
-	}
-	mode := modeDry
-	if o.demo {
-		mode = modeDemo
+	mode := o.mode()
+	var loginDID string
+	if mode == modeDemo {
 		handle = "offline.example"
-	} else {
-		if o.live {
-			mode = modeLive
-			if os.Getenv("BSKY_APP_PASSWORD") == "" {
-				return fmt.Errorf("set BSKY_APP_PASSWORD for live mode")
-			}
+	}
+	if mode == modeLive {
+		l, err := currentLogin()
+		if err != nil {
+			return err
 		}
+		if err := l.checkScopes(); err != nil {
+			return err
+		}
+		loginDID = string(l.Session.AccountDID)
+		if handle == "" {
+			handle = l.Handle
+		}
+	}
+	if handle == "" {
+		return fmt.Errorf("set handle in atmobomb.toml or pass --account")
 	}
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	app := &application{
-		review: review{p: p, mode: mode, owner: "@" + strings.TrimPrefix(handle, "@"), w: 80, h: 24},
-		still:  o.still, ctx: ctx, cancel: cancel, link: link, cached: o.cached, all: o.all, started: time.Now(),
+		review:   review{p: p, mode: mode, owner: "@" + strings.TrimPrefix(handle, "@"), w: 80, h: 24},
+		loginDID: loginDID, still: o.still, ctx: ctx, cancel: cancel, link: link, cached: o.cached, all: o.all, started: time.Now(),
 	}
 	switch o.graphics {
 	case "", "auto":

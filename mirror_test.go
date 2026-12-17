@@ -79,34 +79,32 @@ func TestMirrorSync(t *testing.T) {
 func TestWriteThrough(t *testing.T) {
 	db := testDB(t)
 	ctx := t.Context()
-	s := sky{"https://example.test/", "did:me"}
+	s := sky{"https://example.test/xrpc/", "did:me"}
 	synced := time.Now().Add(-time.Hour).Unix()
 	g := graph{synced: synced, head: "before", following: []string{}, blocked: []string{"did:old"}}
-	if err := g.save(ctx, db, s.did, nil, nil); err != nil {
+	if err := g.save(ctx, db, s.did); err != nil {
 		t.Fatal(err)
 	}
 	head := "unrelated-change"
 	reads := 0
 	mock(t, func(r *http.Request) *http.Response {
 		switch r.URL.Path {
-		case "/com.atproto.server.createSession":
-			return response(200, `{"did":"did:me","accessJwt":"token"}`)
-		case "/com.atproto.sync.getLatestCommit":
+		case "/xrpc/com.atproto.sync.getLatestCommit":
 			return response(200, fmt.Sprintf(`{"cid":"%s"}`, head))
-		case "/com.atproto.repo.listRecords":
+		case "/xrpc/com.atproto.repo.listRecords":
 			reads++
 			if r.URL.Query().Get("collection") != "app.bsky.graph.follow" {
 				t.Fatal("blocks fetched again")
 			}
 			return response(200, `{"records":[{"value":{"$type":"app.bsky.graph.follow","subject":"did:friend"}}]}`)
-		case "/com.atproto.repo.applyWrites":
+		case "/xrpc/com.atproto.repo.applyWrites":
 			head = "after"
 			return response(200, `{"commit":{"cid":"after"},"results":[{"uri":"at://record","cid":"block-cid"}]}`)
 		}
 		t.Fatal(r.URL)
 		return nil
 	})
-	n, err := s.block(ctx, db, "password", []string{"did:friend", "did:new", "did:old"}, nil)
+	n, err := s.block(ctx, db, testLogin(t), []string{"did:friend", "did:new", "did:old"}, nil, &blockRun{})
 	if n != 1 || err != nil {
 		t.Fatal(n, err)
 	}

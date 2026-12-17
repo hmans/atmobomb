@@ -8,7 +8,7 @@ import (
 )
 
 func (m review) helpLines() []string {
-	mode := "Dry run. No blocks will be sent. Meme preferences are saved locally."
+	mode := "Dry run. Simulations and meme preferences stay local. No blocks will be sent."
 	if m.mode == modeDemo {
 		mode = "Demo. No blocks or preferences will be saved."
 	}
@@ -24,7 +24,10 @@ func (m review) helpLines() []string {
 	add("↑↓ move   Space select   Enter show or hide details")
 	add("PgUp/PgDn scroll details   ←→ replies")
 	add("i zoom image   o open post   $ costs   q quit")
-	add("Ctrl+B reviews the count. Enter starts the countdown.")
+	add("Ctrl+B checks your selection. Enter starts the countdown.")
+	if m.mode != modeLive {
+		add("After the blast, r returns to the list and u restores the selection.")
+	}
 	add("Esc cancels before the countdown ends.")
 	add(mint.Render("Tab · Memes"))
 	add("Current memes come first, then saved ones.")

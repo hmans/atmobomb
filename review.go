@@ -10,6 +10,7 @@ import (
 )
 
 type review struct {
+	plan                          *simulation
 	refreshStatus                 string
 	visual                        *visualIndex
 	search                        memeSearch
@@ -130,6 +131,9 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "esc":
 				m.pending = nil
 			case "enter":
+				if m.plan != nil && (m.plan.checking || m.plan.ready == 0 || m.plan.failure != "") {
+					return m, nil
+				}
 				m.approved = true
 			}
 			return m, nil

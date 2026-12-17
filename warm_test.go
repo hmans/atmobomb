@@ -44,7 +44,7 @@ func TestSavedReviewIsLocalAndScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := graph{head: "head", following: []string{"did:follow"}, blocked: []string{"did:blocked"}}
-	if err := g.save(ctx, db, "did:me", nil, nil); err != nil {
+	if err := g.save(ctx, db, "did:me"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("INSERT INTO safe_accounts VALUES('did:me','did:safe','safe'); INSERT INTO review_sources VALUES('@me','/profile/test/post/123','did:me','root')"); err != nil {

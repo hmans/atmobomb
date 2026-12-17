@@ -27,7 +27,7 @@ func cache() (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir = filepath.Join(dir, "atombomb")
+	dir = filepath.Join(dir, "atmobomb")
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}

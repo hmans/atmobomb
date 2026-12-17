@@ -33,14 +33,9 @@ func TestBlockGuard(t *testing.T) {
 			writes := 0
 			mock(t, func(r *http.Request) *http.Response {
 				switch r.URL.Path {
-				case "/com.atproto.server.createSession":
-					if test == "wrong account" {
-						return response(200, `{"did":"did:other","accessJwt":"token"}`)
-					}
-					return response(200, `{"did":"did:me","accessJwt":"token"}`)
-				case "/com.atproto.sync.getLatestCommit":
+				case "/xrpc/com.atproto.sync.getLatestCommit":
 					return response(200, `{"cid":"before"}`)
-				case "/com.atproto.repo.listRecords":
+				case "/xrpc/com.atproto.repo.listRecords":
 					if test == "missing records" {
 						return response(200, "{}")
 					}
@@ -54,7 +49,7 @@ func TestBlockGuard(t *testing.T) {
 						return response(500, "{}")
 					}
 					return response(200, `{"records":[{"value":{"$type":"app.bsky.graph.follow","subject":"did:followed"}}]}`)
-				case "/com.atproto.repo.applyWrites":
+				case "/xrpc/com.atproto.repo.applyWrites":
 					writes++
 					var body struct {
 						Repo, SwapCommit string
@@ -63,7 +58,7 @@ func TestBlockGuard(t *testing.T) {
 					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 						t.Fatal(err)
 					}
-					if body.Repo != "did:me" || body.SwapCommit != "before" || len(body.Writes) != 1 || body.Writes[0].Value.Subject != "did:ok" || r.Header.Get("Authorization") != "Bearer token" {
+					if body.Repo != "did:me" || body.SwapCommit != "before" || len(body.Writes) != 1 || body.Writes[0].Value.Subject != "did:ok" || r.Header.Get("Authorization") != "DPoP token" || r.Header.Get("DPoP") == "" {
 						t.Fatalf("unsafe write %+v", body)
 					}
 					if test == "changed commit" {
@@ -82,7 +77,11 @@ func TestBlockGuard(t *testing.T) {
 			if test != "all protected" {
 				ids = append(ids, "did:ok", "did:ok")
 			}
-			n, err := (sky{"https://example.test/", "did:me"}).block(context.Background(), db, "password", ids, nil)
+			l := testLogin(t)
+			if test == "wrong account" {
+				l.Session.AccountDID = "did:other"
+			}
+			n, err := (sky{"https://example.test/xrpc/", "did:me"}).block(context.Background(), db, l, ids, nil, &blockRun{})
 			wantWrites, wantCount := 0, 0
 			if test == "success" || test == "changed commit" {
 				wantWrites = 1
@@ -199,7 +198,7 @@ func TestConfigHandle(t *testing.T) {
 	if _, err = config("missing.toml"); err == nil {
 		t.Fatal("missing explicit config ignored")
 	}
-	for _, name := range []string{"atombomb.toml", "custom.toml"} {
+	for _, name := range []string{"atmobomb.toml", "custom.toml"} {
 		data := []byte(`handle = "` + name + `"
 model = "test"
 [[rules]]
@@ -211,7 +210,7 @@ threshold = 0.9`)
 			t.Fatal(err)
 		}
 	}
-	for path, want := range map[string]string{"": "atombomb.toml", "custom.toml": "custom.toml"} {
+	for path, want := range map[string]string{"": "atmobomb.toml", "custom.toml": "custom.toml"} {
 		p, err = config(path)
 		if err != nil || p.Handle != want {
 			t.Fatal(p.Handle, err)

@@ -125,11 +125,44 @@ func TestCommandFlags(t *testing.T) {
 	if images || !local || cmd.Flags().Arg(0) != "example" {
 		t.Fatal("flags after URL")
 	}
-	for _, args := range [][]string{{"--cached", "--live", "example"}, {"--demo", "--live"}, {}} {
+	for _, args := range [][]string{{"--demo", "--cached"}, {"--live", "example"}, {}} {
 		cmd = newCommand()
 		cmd.SetArgs(args)
 		if err := cmd.Execute(); err == nil {
 			t.Fatal(args)
+		}
+	}
+}
+
+func TestBlockModes(t *testing.T) {
+	for _, tc := range []struct {
+		opts options
+		want string
+	}{
+		{options{}, modeLive},
+		{options{local: true}, modeLive},
+		{options{dryRun: true}, modeDry},
+		{options{dryRun: true, local: true}, modeDry},
+		{options{cached: true}, modeDry},
+		{options{cached: true, dryRun: true}, modeDry},
+		{options{demo: true}, modeDemo},
+		{options{demo: true, dryRun: true}, modeDemo},
+	} {
+		if got := tc.opts.mode(); got != tc.want {
+			t.Fatalf("%+v: got %s, want %s", tc.opts, got, tc.want)
+		}
+	}
+	mockKeyring(t)
+	for _, args := range [][]string{{"example"}, {"--local", "example"}, {"--dry-run", "example"}, {"example", "--dry-run", "--local"}, {"--cached", "example"}} {
+		cmd := newCommand()
+		cmd.SetArgs(append([]string{"--account", "test.example", "--graphics", "invalid"}, args...))
+		err := cmd.Execute()
+		want := "atmobomb login"
+		if strings.Contains(strings.Join(args, " "), "--dry-run") || args[0] == "--cached" {
+			want = "--graphics"
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%v: %v", args, err)
 		}
 	}
 }

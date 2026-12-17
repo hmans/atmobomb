@@ -23,16 +23,18 @@ func (m review) openPost() tea.Cmd {
 	}
 	// Capture the active reply before the user moves to the next row.
 	link := m.currentPost().link()
-	return func() tea.Msg {
-		var cmd *exec.Cmd
-		switch runtime.GOOS {
-		case "darwin":
-			cmd = exec.Command("open", link)
-		case "windows":
-			cmd = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", link)
-		default:
-			cmd = exec.Command("xdg-open", link)
-		}
-		return browserResult{cmd.Run()}
+	return func() tea.Msg { return browserResult{launchBrowser(link)} }
+}
+
+func launchBrowser(link string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", link)
+	case "windows":
+		cmd = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", link)
+	default:
+		cmd = exec.Command("xdg-open", link)
 	}
+	return cmd.Run()
 }
