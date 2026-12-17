@@ -70,76 +70,6 @@ func codeDisplay(typed int) []string {
 	return rows
 }
 
-// A terminal cell is roughly twice as tall as it is wide.
-func atom(seconds, radius float64, burst bool, age float64) []string {
-	var grid [11][25]string
-	jitter := .45 * math.Sin(19*seconds)
-	dot := func(x, y float64, s string) {
-		i, j := 5+int(math.Round(y)), 12+int(math.Round(2*x))
-		if i >= 0 && i < len(grid) && j >= 0 && j < len(grid[i]) {
-			grid[i][j] = s
-		}
-	}
-	if burst {
-		for i := range 32 {
-			theta := float64(i) * math.Pi / 16
-			r := radius*(3.3+float64(i%4)*.5) + age*.7
-			x, y := math.Cos(theta)*r, math.Sin(theta)*r
-			dot(x*.74, y*.74, accent.Render("·"))
-			dot(x, y, gold.Render([]string{"✦", "•", "·", "+"}[i%4]))
-		}
-		if age > .16 {
-			cloud := []string{"   ▄████▄   ", " ▄█▓▓▓▓▓▓█▄ ", "▀██▓▓▓▓▓▓██▀", "   ▀▓██▓▀   ", "     ██     ", "    ▄██▄    ", " ▄▄██████▄▄ "}
-			lift := min(3, int((age-.16)*7))
-			for y, line := range cloud {
-				for x, c := range []rune(line) {
-					if c == ' ' {
-						continue
-					}
-					style := accent
-					if y < 2 {
-						style = gold
-					} else if y > 4 {
-						style = muted
-					}
-					dot(float64(x-6)/2, float64(y-lift), style.Render(string(c)))
-				}
-			}
-		} else {
-			dot(0, 0, gold.Render("✹"))
-		}
-	} else {
-		for i := range 3 {
-			angle := float64(i)*math.Pi/3 + seconds*.13
-			orbit := func(t float64, s string) {
-				x, y := 4.8*math.Cos(t), 1.6*math.Sin(t)
-				dot(x*math.Cos(angle)-y*math.Sin(angle), x*math.Sin(angle)+y*math.Cos(angle), s)
-			}
-			for k := range 60 {
-				orbit(float64(k)*math.Pi/30, muted.Render("·"))
-			}
-			orbit(seconds*3.1+float64(i)*2.1, mint.Render("●"))
-		}
-		face := "ಠ_ಠ"
-		if math.Sin(seconds*4) > .4 {
-			face = "◉ᴗ◉"
-		}
-		for x, c := range []rune(face) {
-			dot(float64(x-1)/2+jitter, 0, accent.Render(string(c)))
-		}
-	}
-	rows := make([]string, len(grid))
-	for i, line := range grid {
-		for _, cell := range line {
-			if cell == "" {
-				cell = " "
-			}
-			rows[i] += cell
-		}
-	}
-	return rows
-}
-
 // Five-bit scanlines for the eight-letter marquee.
 var glyphs = map[rune][5]int{
 	'L': {16, 16, 16, 16, 31}, 'C': {15, 16, 16, 16, 15},
@@ -150,6 +80,10 @@ var glyphs = map[rune][5]int{
 }
 
 func marquee(width int, seconds, age float64, ready bool) []string {
+	if ready {
+		age -= windup
+		ready = age >= 0
+	}
 	word := "ATOMBOMB"
 	if ready && age > .43 {
 		word = "KABOOM!!"

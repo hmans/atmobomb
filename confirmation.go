@@ -61,7 +61,11 @@ func (m review) manifest(w, n int) []string {
 	for i := range limit {
 		line := ""
 		if start+i < n {
-			line = fmt.Sprintf(" %3d  %s", start+i+1, "@"+clean(m.list[m.pending[start+i]].handle))
+			account := m.list[m.pending[start+i]]
+			line = fmt.Sprintf(" %3d  @%s", start+i+1, clean(account.handle))
+			if account.reason != "" && col-ansi.StringWidth(line) >= 14 {
+				line += "  " + clean(account.reason)
+			}
 		}
 		if show && i < len(art) {
 			line = fit(line, col) + art[i]
@@ -105,15 +109,8 @@ func (a *application) receiptView() tea.View {
 		caption = "BLUESKY   /   BLOCKS CONFIRMED"
 	}
 	rows := []string{focus.Render(caption), gold.Render(a.summary)}
-	if w >= 50 && a.h >= 22 {
-		rows = append(rows, marquee(47, age, age, true)...)
-	}
-	if a.h >= 15 {
-		rows = append(rows, atom(age, a.radius, true, age)...)
-	}
-	rows = append(rows, accent.Render("The mushroom cloud is biodegradable."))
 	for i, row := range rows {
 		rows[i] = strings.Repeat(" ", max(0, (w-ansi.StringWidth(row))/2)) + row
 	}
-	return a.screen(rows)
+	return a.screen(append(rows, blastRows(w, a.h-len(rows), age, a.radius)...))
 }

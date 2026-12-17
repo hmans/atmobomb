@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"net/url"
 	"strings"
 	"time"
@@ -9,6 +10,22 @@ import (
 )
 
 type review struct {
+	native                        *graphics
+	accountDID                    string
+	groups                        map[string][]int
+	frequencies                   map[string]int
+	memes                         []memeRow
+	groupPos, member              int
+	showMemes                     bool
+	memeStatus                    string
+	savedAt                       string
+	mono                          bool
+	photoRows                     []string
+	thumbnails                    *thumbnailStrip
+	meter                         *meter
+	library                       *sql.DB
+	imageIndex                    int
+	pictureView, costs            bool
 	list                          []candidate
 	p                             policy
 	mode, root, owner             string
@@ -88,6 +105,9 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.w = k.Width
 		m.h = k.Height
+		if m.pictureView {
+			m.refreshPhoto()
+		}
 		m.scroll = 0
 		m.page = 0
 		if m.tooSmall() {
@@ -112,8 +132,44 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if m.costs {
+			if key == "esc" || key == "$" || key == "enter" {
+				m.costs = false
+			}
+			return m, nil
+		}
+		if m.pictureView {
+			m.photoKey(key)
+			return m, nil
+		}
+		if m.showMemes {
+			m.memeKey(key)
+			return m, nil
+		}
 		c := &m.list[m.pos]
 		switch key {
+		case "tab":
+			if len(m.memes) > 0 {
+				m.detail = false
+				m.showMemes = true
+			}
+		case "$":
+			m.costs = m.meter != nil
+		case "S", "s", "x":
+			m.imageIndex = c.items[m.item].primary().image
+			m.imageAction(key, m.currentPhoto())
+		case "i", "m":
+			m.imageIndex = c.items[m.item].primary().image
+			if pic := m.currentPhoto(); pic != nil {
+				m.pictureView = true
+				m.feedback = ""
+				m.refreshPhoto()
+				if key != "i" {
+					m.photoKey(key)
+				}
+			} else {
+				m.flash("No image on this reply")
+			}
 		case "up", "k":
 			if m.detail {
 				m.scroll = max(0, m.scroll-1)
@@ -136,21 +192,10 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.scroll = 0
 		case "space", " ":
 			m.toggle(m.pos)
-			if m.selected[m.pos] {
-				m.flash("CLUNK! One more in the shopping cart of doom.")
-			} else {
-				m.flash("Yoink. Back into the wild.")
-			}
 		case "a":
-			m.selected = make(map[int]bool)
-			m.flash("Text matches selected. The clipboard is smoking.")
-			for i := range m.list {
-				if m.list[i].score > 0 {
-					m.selected[i] = true
-				}
-			}
+			m.selectSuggestions()
 		case "n":
-			m.flash("All clear. The button goes back in the fridge.")
+
 			m.selected = nil
 		case "enter", "esc":
 			m.detail = key == "enter" && !m.detail

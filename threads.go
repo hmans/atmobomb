@@ -55,12 +55,12 @@ func freshness(h http.Header) int {
 	return max(0, ttl-age)
 }
 
-func readBranch(ctx context.Context, db *sql.DB, uri string) (branch, bool, error) {
+func getBranch(ctx context.Context, db *sql.DB, uri string, fresh bool) (branch, bool, error) {
 	var root branch
 	var data []byte
 	now := time.Now().Unix()
 	err := db.QueryRowContext(ctx, "SELECT data FROM branches WHERE uri=? AND expires>?", uri, now).Scan(&data)
-	if err == nil && json.Unmarshal(data, &root) == nil && root.Post.URI == uri {
+	if !fresh && err == nil && json.Unmarshal(data, &root) == nil && root.Post.URI == uri {
 		return root, true, nil
 	}
 	if err != nil && err != sql.ErrNoRows {

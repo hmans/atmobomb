@@ -102,6 +102,11 @@ func TestDecisionsCache(t *testing.T) {
 	if _, err = db.Exec("CREATE TABLE scores(hash BLOB PRIMARY KEY,result TEXT)"); err != nil {
 		t.Fatal(err)
 	}
+	b, err := newMeter(t.Context(), db, limits{1, 1, 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.rates["liquid/d1.3"] = rate{Provider: "liquid", Context: 65536}
 	calls := 0
 	mock(t, func(r *http.Request) *http.Response {
 		calls++
@@ -111,11 +116,11 @@ func TestDecisionsCache(t *testing.T) {
 		if calls == 2 {
 			return response(200, `{"answers":{}}`)
 		}
-		return response(200, `{"answers":{"x":{"type":"noul","noul":0.93}}}`)
+		return response(200, `{"usage":{"cost":0.00001},"answers":{"x":{"type":"noul","noul":0.93}}}`)
 	})
 	p := policy{Model: "liquid/d1.3", Rules: []rule{{ID: "x", Name: "Rule", Instructions: "Question", Threshold: .8}}}
 	for i, root := range []string{"a", "a", "b"} {
-		scores, err := p.decide(context.Background(), db, "fake", root, demoThread().Replies[0])
+		scores, err := p.decide(context.Background(), db, b, "fake", root, demoThread().Replies[0])
 		if i < 2 && (err != nil || scores["x"] != .93) {
 			t.Fatal(scores, err)
 		}

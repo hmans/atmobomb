@@ -15,6 +15,9 @@ func (a *application) View() tea.View {
 		return a.receiptView()
 	}
 	if a.phase == reviewing {
+		if a.graphics.view != nil {
+			return *a.graphics.view
+		}
 		return a.review.View()
 	}
 	s := a.progress.read()
@@ -25,6 +28,12 @@ func (a *application) View() tea.View {
 	}
 	ready := a.phase == revealing
 	width := a.width()
+	age := time.Since(a.burst).Seconds()
+	if ready && age >= windup {
+		rows := []string{a.header(fmt.Sprintf("%d accounts ready for review", len(a.list)))}
+		rows = append(rows, blastRows(width, a.h-2, age, a.radius)...)
+		return a.screen(append(rows, mint.Render("enter review   q quit")))
+	}
 	wide := width >= 68 && a.h >= 15
 	col := width
 	if wide {
@@ -91,6 +100,16 @@ func (a *application) View() tea.View {
 		if a.mode == modeDemo {
 			info = "Offline sample · no network"
 		}
+		if a.mode != modeDemo && a.meter != nil {
+			b := a.meter.read()
+			if b.Stop != "" {
+				info = b.Stop
+			} else if a.key == "" {
+				info = "Local only · no API charges"
+			} else if a.p.Images.Enabled {
+				info += " + images"
+			}
+		}
 		add(muted.Render(info))
 	}
 	if wide {
@@ -106,7 +125,11 @@ func (a *application) View() tea.View {
 			}
 		}
 		if a.phase != writing {
-			art = atom(seconds, a.radius, ready, time.Since(a.burst).Seconds())
+			charge := 0.
+			if ready {
+				charge = max(0, age/windup)
+			}
+			art = orbitFrame(seconds, charge)
 		}
 		for len(panel) < len(art) {
 			panel = append(panel, "")
@@ -116,10 +139,14 @@ func (a *application) View() tea.View {
 		}
 	}
 	clock := fmt.Sprintf("%02d:%02d", int(elapsed.Minutes()), int(elapsed.Seconds())%60)
+	if a.mode != modeDemo && a.meter != nil && width >= 40 {
+		b := a.meter.read()
+		clock = fmt.Sprintf("%s / $%.2f   %s", usd(b.Run), a.p.Budget.Run, clock)
+	}
 	header := a.header(clock)
 	rows := []string{header}
 	if wide && a.h >= 23 && a.phase != writing {
-		rows = append(rows, marquee(width, seconds, time.Since(a.burst).Seconds(), ready)...)
+		rows = append(rows, marquee(width, seconds, age, ready)...)
 	} else {
 		rows = append(rows, "")
 	}

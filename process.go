@@ -9,6 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/harmonica"
 )
 
@@ -92,13 +93,15 @@ const (
 )
 
 type application struct {
+	graphics graphics
+	cached   bool
 	review
 	phase                  phase
 	ctx                    context.Context
 	cancel                 context.CancelFunc
 	db                     *sql.DB
 	server                 sky
-	link                   string
+	link, key              string
 	all, still, cancelling bool
 	started, burst         time.Time
 	radius, velocity       float64
@@ -108,10 +111,14 @@ type application struct {
 }
 
 func (a *application) Init() tea.Cmd {
-	if a.mode == modeDemo {
-		return tick()
+	cmds := []tea.Cmd{tick()}
+	if a.mode != modeDemo {
+		cmds = append(cmds, a.scan)
 	}
-	return tea.Batch(tick(), a.scan)
+	if a.graphics.probe {
+		cmds = append(cmds, graphicsQuery())
+	}
+	return tea.Batch(cmds...)
 }
 
 func (a *application) scan() tea.Msg {
@@ -131,7 +138,12 @@ func (a *application) scan() tea.Msg {
 		return scanned{err: err}
 	}
 	defer db.Close()
-	t, err := download(ctx, db, a.link, log)
+	log(fetch, 0, 0, "Opening thread")
+	uri, err := threadURI(ctx, a.link)
+	if err != nil {
+		return scanned{err: err}
+	}
+	t, err := loadThread(ctx, db, uri, log, scanOptions{cached: a.cached, live: a.mode == modeLive})
 	if err != nil {
 		return scanned{err: err}
 	}
@@ -143,13 +155,23 @@ func (a *application) scan() tea.Msg {
 		}
 	}
 	detail := fmt.Sprintf("%d found · %d excluded", len(t.Replies), len(t.Replies)-len(replies))
-	if t.Cached == len(t.Replies) && t.Cached > 0 {
+	if t.Cached > 0 && t.Cached < len(t.Replies) {
+		detail = fmt.Sprintf("%d unchanged · %d new/edited", t.Cached, len(t.Replies)-t.Cached)
+	}
+	if t.Snapshot || t.Cached == len(t.Replies) && t.Cached > 0 {
 		detail = fmt.Sprintf("%d cached · %d excluded", t.Cached, len(t.Replies)-len(replies))
 	}
 	log(fetch, 0, 0, detail)
 	t.Replies = replies
+	if err = a.p.prepareImages(ctx, db, a.db, &t, log); err != nil {
+		return scanned{err: err}
+	}
 	log(analyze, 0, len(replies), fmt.Sprintf("0 / %d replies", len(replies)))
-	err = a.p.analyze(ctx, db, &t, os.Getenv("OPENROUTER_API_KEY"), log)
+	err = a.p.analyze(ctx, db, a.meter, &t, a.key, log)
+	if err == nil {
+		a.p.Images.organize(ctx, a.db, a.meter, a.key, &t, log)
+		err = ctx.Err()
+	}
 	return scanned{s, t, err}
 }
 
@@ -165,7 +187,20 @@ func (a *application) finishScan(result scanned, skip bool) (tea.Model, tea.Cmd)
 	a.server = result.s
 	a.root = result.t.Root.Record.Text
 	a.gaps = result.t.Gaps
+	if result.t.Snapshot {
+		a.savedAt = time.Unix(result.t.Synced, 0).Format("02 Jan 15:04")
+	}
+	a.accountDID = result.s.did
+	if a.library != nil {
+		prefs, err := loadPreferences(a.library, a.accountDID)
+		if err != nil {
+			a.err = err
+			return a, tea.Quit
+		}
+		a.p.preferences = prefs
+	}
 	a.list = a.p.candidates(result.t, a.all)
+	a.indexMemes(result.t.MemeStatus)
 	if len(a.list) == 0 {
 		a.summary = fmt.Sprintf("No candidates. %d thread gaps.", a.gaps)
 		return a, tea.Quit
@@ -193,7 +228,13 @@ func (a *application) demo(elapsed time.Duration) {
 
 var shock = harmonica.NewSpring(harmonica.FPS(30), 12, 0.51)
 
-func (a *application) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (a *application) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if profile, ok := msg.(tea.ColorProfileMsg); ok {
+		a.mono = profile.Profile <= colorprofile.ASCII
+		if a.pictureView {
+			a.refreshPhoto()
+		}
+	}
 	if a.phase == reviewing {
 		return a.updateReview(msg)
 	}
@@ -218,6 +259,8 @@ func (a *application) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (a *application) startReview() (tea.Model, tea.Cmd) {
 	a.phase = reviewing
+	a.selectSuggestions()
+	a.thumbnails = &thumbnailStrip{}
 	a.summary = "No changes."
 	if a.still {
 		return a, nil
@@ -291,8 +334,10 @@ func (a *application) processKey(key string) (tea.Model, tea.Cmd) {
 func (a *application) animate(now time.Time) (tea.Model, tea.Cmd) {
 	switch a.phase {
 	case revealing, complete:
-		a.radius, a.velocity = shock.Update(a.radius, a.velocity, 1)
 		age := now.Sub(a.burst)
+		if age.Seconds() >= windup {
+			a.radius, a.velocity = shock.Update(a.radius, a.velocity, 1)
+		}
 		if a.phase == revealing && age >= 1450*time.Millisecond {
 			return a.startReview()
 		}

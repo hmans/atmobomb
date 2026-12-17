@@ -15,13 +15,14 @@ The demo uses fictional accounts and fixed scores. It needs no credentials.
 Press Enter to skip the demo intro. Use `--no-motion` to disable animations.
 
 The scan shows follow and block counts, downloaded replies, exclusions and
-analysis progress. The burst means the review is ready. No accounts are selected.
+analysis progress. The burst means the review is ready. Accounts that meet a rule threshold or match a suggested meme are preselected.
+Review the reasons before confirming. Press **n** to clear the selection.
 Press **q** to cancel a scan. During a live write, **Ctrl+C** requests a stop.
 Check Bluesky for any in-flight batch before retrying.
 
 ## Review a thread
 
-Set `OPENROUTER_API_KEY` in your environment. If you do not have a local
+For AI scoring, set `OPENROUTER_API_KEY` in your environment. If you do not have a local
 configuration yet, copy the [example](atombomb.example.toml).
 
 ```sh
@@ -45,26 +46,171 @@ over the file. The current version supports Bluesky-hosted PLC accounts.
 ./atombomb 'https://bsky.app/profile/example.org/post/POST_ID'
 ```
 
-Replace the example URL with a post link. Put flags before the URL.
+Replace the example URL with a post link. Cobra accepts flags before or after the URL.
 Use `--all` to include accounts below the rule thresholds.
 
-**Dry runs use OpenRouter and can cost money.** Each uncached text reply
-generates one Decisions request. It includes the reply, parent text, linked
-post text and rule instructions. Context can include posts by protected accounts.
-The app sends no images or credentials from Bluesky to OpenRouter.
+**Dry runs can cost money.** With a key, Atombomb sends uncached text
+replies to OpenRouter along with their parent, the linked post and your rules.
+Context can include posts by protected accounts. Bluesky credentials stay local
+to the Bluesky connection.
+
+### Reuse a thread
+
+Each normal run checks for changes immediately, even after a recent scan.
+Use `--cached` to review the saved snapshot and see its timestamp. Account resolution and follow checks still run. The app
+reapplies current exclusions and reuses matching decisions. Changes to
+thresholds or icons do not require new AI calls.
+
+| Option | Behavior |
+| --- | --- |
+| `--cached` | Require an existing snapshot, skip thread refresh and OpenRouter. Account checks and missing image downloads still use Bluesky. |
+| `--local` | Check for updates without making new model requests. |
+| `--live` | Fetch the thread again before review. Cannot be combined with `--cached`. |
+
+On refresh, Atombomb checks known posts in groups of up to 25, including
+nested replies. Bluesky returns full post views in these checks. Atombomb
+requests child lists for changed and newly discovered branches. Deleted
+posts drop out. This is a best-effort snapshot. An unchanged child count
+can hide changes, especially in incomplete branches. A failed refresh
+leaves the previous snapshot intact.
+
+### Images and local review
+
+```sh
+./atombomb --local  'https://bsky.app/profile/example.org/post/POST_ID'
+./atombomb 'https://bsky.app/profile/example.org/post/POST_ID'
+```
+
+- `--local` prohibits OpenRouter requests. Bluesky and its image CDN still
+  supply the thread and previews. This mode also applies without an API key.
+- By default, Atombomb sends reduced JPEGs with the reply to OpenRouter.
+  Use `--images=false` or set `enabled = false` under `[images]` for text-only
+  AI. Local mode takes precedence. Image scoring uses the same rules as text.
+- Each available image gets a category and model confidence in the same
+  request as the reply scores. Categories are Mocking meme, Threat, Reaction,
+  Screenshot, Photo, Illustration and Other. These labels do not select accounts.
+  Press **Enter** to compare scores for the whole reply with your rule thresholds.
+  To flag specific memes, describe the image and its intended use in a rule
+  in `atombomb.toml`. Use **m** for copies of a specific image.
+- The terminal previews up to four images per reply. Use **i** on a media
+  reply to enlarge it, then **← →** for more pictures. Video and GIF support is limited to
+  available Bluesky CDN thumbnails. External media and unsupported embeds
+  may require opening the linked post. The app does not analyze motion.
+- **s** marks the accounts in the current image group for this review only. **m** saves the current 64-bit perceptual hash for
+  future scans on this machine. Saved matches get a 🧬 label. Neither action
+  writes to Bluesky. A match can be wrong, especially on simple or cropped art.
+- Set `[images.similarity].max_hamming_distance` from 0 to 16. The default
+  is 8 differing bits. Lower values are stricter. Similarity never replaces
+  a model decision. Only identical model requests reuse scores.
+- Try **j j** after the intro in `./atombomb --demo` for a test image.
+  Demo mode never saves fingerprints.
+
+### High-resolution terminal previews
+
+Atombomb probes Kitty and Ghostty for graphics support on startup.
+With a positive reply and true color, the app sends the existing JPEGs
+as PNGs at their cached resolution. The gallery, meme groups and **i**
+use the same renderer. No additional downloads or model calls are needed.
+
+The default `--graphics auto` keeps the block preview if the terminal
+does not reply or if tmux or screen is detected. `--graphics blocks`
+disables the probe. `--graphics kitty` skips the probe and assumes a direct
+terminal with [Kitty Unicode placeholders](https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders).
+True color is required for image IDs. Use the block mode if images appear blank.
+
+### Automatic meme groups
+
+Atombomb groups identical JPEGs and near matches locally. The most frequent
+copy represents each group. After rule scoring, the app sends one image per
+unknown group to GPT-4o mini through OpenRouter, up to four groups per call.
+Large groups go first. The model supplies a template name or a description.
+The app combines groups with matching normalized template names. Names and
+similarity can be wrong. Inspect the variants before you select a group.
+
+Review always opens on accounts. Each row shows the strongest reason and a
+count of additional findings. Press **Enter** for the other reasons. Rule
+matches come first in score order, then suggested memes, then other images
+by frequency. Percentages next to image categories indicate recognition
+confidence only. They never trigger selection.
+
+Use **S** to suggest this meme in the current review and future scans or
+**x** to ignore it. Repeat the same key to clear that override. With multiple
+images the arrow marks the target. Use **i** and **← →** to choose another.
+Changes apply in place. The next scan sorts again and hides ignored images
+as reasons. Independent rule matches still count. Use `--all` to revisit
+ignored accounts. Named templates match by normalized name. Unnamed groups
+match by the representative JPEG digest, which can change across scans.
+
+SQLite stores overrides per Bluesky account. Demo changes last for one session.
+Optional defaults in `atombomb.toml` apply until overridden.
+
+```toml
+[[memes]]
+name = "Silence, Brand!"
+icon = "🦀"
+action = "suggest" # or "ignore"
+```
+
+Press **Tab** to switch between accounts and groups.
+Use **↑ ↓** to choose a group, **← →** to inspect its images and **Enter** to
+jump to the reply. **Space** marks all accounts in the group. If all are
+already marked, it clears them. Each account appears once in the confirmation
+list even if it posted several images. Grouping alone never selects an account.
+
+The default `meme_budget_usd = 0.05` under `[images]` is part of the run
+budget. Set it to zero to reuse saved names and skip new naming requests.
+The original reply scoring still runs. Use `--local` for zero AI spend.
+With `--images=false`, grouping is local and names are hidden.
+
+### Spending limits
+
+```toml
+[budget]
+max_per_run_usd = 0.25
+max_per_day_usd = 1.00
+max_per_month_usd = 5.00
+```
+
+Defaults apply to old configs. Zero in any field disables paid requests.
+Press **$** during review for run, UTC day and UTC month totals. Image
+costs include the accompanying text. Totals include outstanding reservations.
+
+Before the first paid request per model per run, Atombomb checks the public
+endpoint prices. For Decisions it requires a single provider, a known context size, at most
+$0.02 per million input tokens and zero extra charges. It requests that
+provider with fallbacks off. Before each call it reserves a full context at
+that ceiling in SQLite. This can stop a scan early. Concurrent processes
+using the same database share the day and month totals.
+
+For meme names, the app pins the OpenAI endpoint and disables fallbacks.
+It reserves up to $0.0195072 per batch for 128,000 input tokens at $0.15
+per million and 512 output tokens at $0.60 per million. If the remaining
+budget cannot cover that reservation, the app keeps the local groups.
+
+The reported cost replaces the reservation. Missing cost data, unsupported
+rates and insufficient funds stop new calls for that run. Interrupted calls
+retain their reservations. Unscored replies remain available for review.
+These are local limits. Provider price changes, billing discrepancies, other
+devices and unrelated API calls fall outside their control. Use a separate
+limited OpenRouter key as a second safeguard. For zero API spend use `--local`.
 
 ### Local SQLite data
 
 - The OS configuration directory contains `atombomb/accounts.db`. On macOS
   this is `~/Library/Application Support/atombomb/accounts.db`. It stores direct
-  follows and blocks per account DID. It also keeps a history of blocks confirmed
+  follows and blocks per account DID. It keeps image digests, fingerprints,
+  template names and short descriptions across threads. It also keeps a history of blocks confirmed
   by Bluesky, including record URIs and CIDs when available. Deleting the file
-  removes the local history. It does not undo blocks.
+  removes the local history, saved meme hashes and budget ledger. It does not undo blocks.
 - The OS cache directory contains `atombomb/scores.db`. It stores scores,
-  request hashes and public thread branches, including post text. Branches
+  request hashes, public post snapshots and thread branches. Snapshots include
+  reply text, parent links and media references. They expire after seven days
+  and are removed on the next scan. Short-lived HTTP branch entries
   are reused only within the server's public cache lifetime, at most 30 seconds.
   Expired branches are removed at the next scan. Delete this file to clear
-  cached replies and scores.
+  cached replies, scores and reduced images. With `[images]` → `cache = true`
+  (default), image entries expire after seven days and are cleaned on the
+  next scan. Turn this off to skip disk reads and writes for image bytes.
 
 At startup the app checks your repository commit. A matching commit lets it
 read both lists from SQLite. Any change, including an unrelated post or like,
@@ -75,11 +221,16 @@ retries once. A failed sync stops the scan.
 
 | Key | Action |
 | --- | --- |
+| Tab | Switch between accounts and meme groups when images are available |
 | ↑ ↓ | Move between accounts or scroll in the detail view |
 | ← → | Read other replies from this account |
 | Enter / Esc | Show details with the post URL or return |
 | Space | Toggle this account |
-| a | Replace the selection with all accounts that match a text rule |
+| a | Restore rule matches and suggested memes |
+| i | Enlarge the inline previews |
+| s / m | Mark this group / remember this image fingerprint |
+| S / x | Suggest / ignore this meme across scans |
+| $ | Show spending and cache hits |
 | n | Clear selection |
 | b | Review the count and enter the confirmation screen |
 | q | Exit without making changes |
@@ -91,9 +242,7 @@ to the review. The demo and dry run show a simulated result without writing.
 Use an 80×24 terminal or larger for the full animation.
 
 The reply label links to Bluesky in terminals with hyperlink support.
-Check memes there. Photos and videos always trigger manual review.
-The app scores only their accompanying text. A text match can select an
-account with media when you press **a**.
+Media replies remain visible unless ignored. Saving a fingerprint with **m** does not select accounts.
 
 ## Customize the rules
 
@@ -141,6 +290,7 @@ go vet ./...
 Optional integration tests:
 
 - `go test -tags integration -run '^TestBluesky$' -v .` reads a public account
-  and thread. It never writes to Bluesky or calls OpenRouter.
-- `go test -tags integration -run '^TestOpenRouter$' -v .` sends one fictional
-  example to OpenRouter if a key is present. It can incur a small charge.
+  and thread and checks a public image. It never writes to Bluesky or calls OpenRouter.
+- `go test -tags integration -run '^TestOpenRouter$' -v .` sends a synthetic
+  smiley to OpenRouter if a key is present. It uses the embedded defaults and
+  local budget ledger and can incur a small charge.

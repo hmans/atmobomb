@@ -3,13 +3,13 @@ package main
 import (
 	"cmp"
 	"context"
-	"flag"
 	"fmt"
 	"os"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/spf13/cobra"
 )
 
 func demoThread() thread {
@@ -26,6 +26,13 @@ func demoThread() thread {
 		{"sparrow", "I worry about privacy.", "", 0},
 	} {
 		r := reply{Parent: t.Root.Record.Text, Media: x.text == "", Scores: map[string]float64{x.id: x.score}}
+		if r.Media {
+			r.Pictures = []picture{demoPicture()}
+			r.Pictures[0].Group = "demo"
+			r.Pictures[0].Meme = memeLabel{Name: "Smiley Face", Description: "A yellow smiley on a dark background."}
+			r.Pictures[0].Class = imageClass{"Reaction", .92}
+			r.Scores = map[string]float64{"death_wish": .01, "violence": .02, "ai_hostility": .03}
+		}
 		r.Post.Record.Text = x.text
 		r.Post.Author.Handle = x.handle + ".example"
 		r.Post.Author.DID = "did:plc:" + x.handle
@@ -35,60 +42,109 @@ func demoThread() thread {
 	return t
 }
 
-func run() error {
-	still := flag.Bool("no-motion", false, "disable animation and skip the demo intro")
-	demo := flag.Bool("demo", false, "use offline sample data")
-	live := flag.Bool("live", false, "allow blocks after explicit confirmation")
-	all := flag.Bool("all", false, "include accounts below thresholds")
-	path := flag.String("config", "", "TOML configuration (default: ./atombomb.toml if present)")
-	override := flag.String("account", "", "override the configured Bluesky handle")
-	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: atombomb [options] <Bluesky post URL>\nDry run by default. Text analysis uses OpenRouter and may incur costs.")
-		flag.PrintDefaults()
+type options struct {
+	demo, live, local, all, still bool
+	cached                        bool
+	path, account, graphics       string
+	images                        *bool
+}
+
+func newCommand() *cobra.Command {
+	var o options
+	cmd := &cobra.Command{
+		Use:          "atombomb [flags] <Bluesky post URL>",
+		Short:        "Review a Bluesky thread and block selected accounts",
+		Long:         "Check a Bluesky thread for updates and review replies. Text and images use OpenRouter by default when a key is available. Dry runs can incur charges. Use --local to skip OpenRouter.",
+		Example:      "  atombomb --demo\n  atombomb https://bsky.app/profile/bsky.app/post/3n4sxk6gikc2n --local",
+		SilenceUsage: true, SilenceErrors: true,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if o.demo {
+				return cobra.NoArgs(cmd, args)
+			}
+			return cobra.ExactArgs(1)(cmd, args)
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var url string
+			if len(args) > 0 {
+				url = args[0]
+			}
+			if cmd.Flags().Changed("images") {
+				v, _ := cmd.Flags().GetBool("images")
+				o.images = &v
+			}
+			return o.run(cmd.Context(), url)
+		},
 	}
-	flag.Parse()
-	if *demo && *live {
-		return fmt.Errorf("demo is offline only")
-	}
-	if !*demo && flag.NArg() != 1 {
-		flag.Usage()
-		return fmt.Errorf("provide one post URL")
-	}
-	p, err := config(*path)
+	f := cmd.Flags()
+	f.BoolVar(&o.demo, "demo", false, "use offline sample data")
+	f.BoolVar(&o.live, "live", false, "fetch a fresh thread and allow confirmed blocks")
+	f.BoolVar(&o.local, "local", false, "use cached scores and local similarity without OpenRouter")
+	f.Bool("images", true, "include images in AI scoring (use --images=false for text only)")
+	f.StringVar(&o.graphics, "graphics", "auto", "terminal images: auto, kitty, or blocks")
+	f.BoolVar(&o.still, "no-motion", false, "disable animations and skip the demo intro")
+	f.BoolVar(&o.all, "all", false, "include accounts below thresholds")
+	f.BoolVar(&o.cached, "cached", false, "reuse a saved thread without refreshing posts or calling OpenRouter")
+	f.StringVar(&o.path, "config", "", "read TOML settings from this file (default ./atombomb.toml)")
+	f.StringVar(&o.account, "account", "", "override the configured Bluesky handle")
+	cmd.MarkFlagsMutuallyExclusive("demo", "live", "cached")
+	return cmd
+}
+
+func (o options) run(parent context.Context, link string) error {
+	p, err := config(o.path)
 	if err != nil {
 		return err
 	}
-	handle := cmp.Or(*override, os.Getenv("BSKY_HANDLE"), p.Handle)
-	if !*demo && handle == "" {
+	if o.images != nil {
+		p.Images.Enabled = *o.images
+	}
+	handle := cmp.Or(o.account, os.Getenv("BSKY_HANDLE"), p.Handle)
+	if !o.demo && handle == "" {
 		return fmt.Errorf("set handle in atombomb.toml or pass --account")
 	}
 	mode := modeDry
-	if *demo {
+	if o.demo {
 		mode = modeDemo
 		handle = "offline.example"
 	} else {
-		if *live {
+		if o.live {
 			mode = modeLive
 			if os.Getenv("BSKY_APP_PASSWORD") == "" {
 				return fmt.Errorf("set BSKY_APP_PASSWORD for live mode")
 			}
 		}
-		if os.Getenv("OPENROUTER_API_KEY") == "" {
-			return fmt.Errorf("set OPENROUTER_API_KEY")
-		}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	app := &application{
 		review: review{p: p, mode: mode, owner: "@" + strings.TrimPrefix(handle, "@"), w: 80, h: 24},
-		still:  *still, ctx: ctx, cancel: cancel, link: flag.Arg(0), all: *all, started: time.Now(),
+		still:  o.still, ctx: ctx, cancel: cancel, link: link, cached: o.cached, all: o.all, started: time.Now(),
 	}
-	if !*demo {
+	switch o.graphics {
+	case "", "auto":
+		app.graphics.probe = probeGraphics()
+	case "kitty":
+		app.graphics.enabled = true
+	case "blocks":
+	default:
+		return fmt.Errorf("--graphics must be auto, kitty, or blocks")
+	}
+	if o.demo {
+		app.meter = &meter{limits: p.Budget}
+	} else {
 		app.db, err = openMirror()
 		if err != nil {
 			return err
 		}
 		defer app.db.Close()
+		app.meter, err = newMeter(ctx, app.db, p.Budget)
+		if err != nil {
+			return err
+		}
+		app.library = app.db
+		if !o.local && !o.cached {
+			app.key = os.Getenv("OPENROUTER_API_KEY")
+		}
 	}
 	if _, err := tea.NewProgram(app).Run(); err != nil {
 		return err
@@ -97,11 +153,18 @@ func run() error {
 		return app.err
 	}
 	fmt.Println(app.summary)
+	if !o.demo {
+		b := app.meter.read()
+		fmt.Printf("OpenRouter %s incl. %s reserved · %d cached · %d unscored\n", usd(b.Run), usd(b.Held), b.Hits, b.Manual)
+		if b.Stop != "" {
+			fmt.Println(b.Stop)
+		}
+	}
 	return nil
 }
 
 func main() {
-	if err := run(); err != nil {
+	if err := newCommand().Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, clean(err.Error()))
 		os.Exit(1)
 	}

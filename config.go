@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	_ "embed"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 
@@ -17,10 +19,27 @@ type rule struct {
 	Threshold                    float64
 }
 
+type imageOptions struct {
+	MemeBudget   float64 `toml:"meme_budget_usd"`
+	Enabled      bool
+	Model        string
+	MaxDimension int `toml:"max_dimension"`
+	Cache        bool
+	Similarity   struct {
+		Enabled  bool
+		Distance int `toml:"max_hamming_distance"`
+	}
+}
+type memeRule struct{ Name, Icon, Action string }
+
 type policy struct {
-	Handle string
-	Model  string
-	Rules  []rule
+	Memes       []memeRule
+	preferences map[string]string
+	Budget      limits
+	Images      imageOptions
+	Handle      string
+	Model       string
+	Rules       []rule
 }
 
 func config(path string) (policy, error) {
@@ -47,12 +66,38 @@ func embeddedPolicy() (policy, error) {
 
 func parsePolicy(b []byte) (policy, error) {
 	var p policy
-	if err := toml.Unmarshal(b, &p); err != nil {
+	p.Budget = limits{Run: .25, Day: 1, Month: 5}
+	p.Images.Enabled = true
+	p.Images.MemeBudget = .05
+	p.Images.MaxDimension = 768
+	p.Images.Cache = true
+	p.Images.Similarity.Enabled = true
+	p.Images.Similarity.Distance = 8
+	if err := toml.NewDecoder(bytes.NewReader(b)).DisallowUnknownFields().Decode(&p); err != nil {
 		return p, err
+	}
+	if p.Images.Model == "" {
+		p.Images.Model = p.Model
+	}
+	for _, v := range []float64{p.Budget.Run, p.Budget.Day, p.Budget.Month, p.Images.MemeBudget} {
+		if math.IsNaN(v) || v < 0 || v > 100000 {
+			return p, fmt.Errorf("invalid budget")
+		}
+	}
+	if p.Images.MaxDimension < 64 || p.Images.MaxDimension > 1536 || p.Images.Similarity.Distance < 0 || p.Images.Similarity.Distance > 16 {
+		return p, fmt.Errorf("invalid image settings")
 	}
 	p.Handle = strings.TrimSpace(p.Handle)
 	if p.Model == "" || len(p.Rules) == 0 {
 		return p, fmt.Errorf("missing model or rules")
+	}
+	names := map[string]bool{}
+	for _, r := range p.Memes {
+		id := templateKey(r.Name)
+		if id == "" || names[id] || (r.Action != "suggest" && r.Action != "ignore") {
+			return p, fmt.Errorf("invalid meme rule %q", r.Name)
+		}
+		names[id] = true
 	}
 	seen := map[string]bool{}
 	for _, r := range p.Rules {

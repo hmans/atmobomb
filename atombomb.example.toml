@@ -2,6 +2,24 @@
 handle = ""
 model = "liquid/d1.3"
 
+[budget]
+max_per_run_usd = 0.25
+max_per_day_usd = 1.00
+max_per_month_usd = 5.00
+
+[images]
+# Set false for text-only AI scoring. Local image previews stay enabled.
+enabled = true
+model = "liquid/d1.3"
+max_dimension = 768
+# Part of the run budget. Set to zero for local grouping only.
+meme_budget_usd = 0.05
+cache = true
+
+[images.similarity]
+enabled = true
+max_hamming_distance = 8
+
 [[rules]]
 id = "death_wish"
 icon = "💀"
@@ -22,3 +40,9 @@ icon = "🤖"
 name = "AI hostility"
 instructions = "The target reply explicitly insults people for using generative AI. Require an explicit reference to AI use in the reply itself. General hostility, criticism of technology and the topic of the parent alone do not qualify."
 threshold = 0.95
+
+# Optional default. S and x in the account list override it for your account.
+# [[memes]]
+# name = "Silence, Brand!"
+# icon = "🦀"
+# action = "suggest" # or "ignore"

@@ -50,7 +50,7 @@ func requestHeaders(ctx context.Context, endpoint, token string, body, out any, 
 		if err != nil {
 			return err
 		}
-		if res.StatusCode == 429 && retry < 3 {
+		if endpoint != decisions && endpoint != memeEndpoint && res.StatusCode == 429 && retry < 3 {
 			res.Body.Close()
 			delay := time.Second << retry
 			if n, err := time.ParseDuration(res.Header.Get("Retry-After") + "s"); err == nil && n > delay {
@@ -170,7 +170,17 @@ func (s sky) block(ctx context.Context, db *sql.DB, password string, ids []strin
 	return n, nil
 }
 
+type postEmbed struct {
+	Type      string `json:"$type"`
+	Images    []struct{ Fullsize, Thumb, Alt string }
+	Media     *postEmbed
+	External  *struct{ URI, Thumb string }
+	Thumbnail string
+	Items     []postEmbed
+}
 type post struct {
+	CID    string
+	Embed  postEmbed
 	URI    string
 	Author struct{ DID, Handle string }
 	Record struct {
@@ -191,38 +201,59 @@ type branch struct {
 }
 
 type reply struct {
-	Post   post
-	Parent string
-	Media  bool
-	Scores map[string]float64
+	ParentURI string
+	Post      post
+	Parent    string
+	Media     bool
+	Scores    map[string]float64
+	Pictures  []picture
+	Manual    string
 }
 
 type thread struct {
-	Root    post
-	Replies []reply
-	Gaps    int
-	Cached  int
+	MemeStatus string
+	Snapshot   bool
+	Synced     int64
+	Root       post
+	Replies    []reply
+	Gaps       int
+	Cached     int
 }
 
-func download(ctx context.Context, db *sql.DB, link string, progress report) (thread, error) {
-	var t thread
-	progress.update(fetch, 0, 0, "Opening thread")
+func threadURI(ctx context.Context, link string) (string, error) {
 	u, err := url.Parse(link)
 	if err != nil || u.Host != "bsky.app" || u.Scheme != "https" {
-		return t, fmt.Errorf("expected https://bsky.app/profile/…/post/…")
+		return "", fmt.Errorf("expected https://bsky.app/profile/…/post/…")
 	}
 	m := postPath.FindStringSubmatch(u.Path)
 	if m == nil {
-		return t, fmt.Errorf("invalid post URL")
+		return "", fmt.Errorf("invalid post URL")
 	}
 	id, err := resolve(ctx, m[1])
 	if err != nil {
-		return t, err
+		return "", err
 	}
-	if err = prepareThreads(ctx, db); err != nil {
-		return t, err
+	return "at://" + id + "/app.bsky.feed.post/" + m[2], nil
+}
+
+func makeReply(p, parent post) reply {
+	embed := p.Record.Embed
+	media := strings.Contains(embed.Type+embed.Media.Type, ".images") || strings.Contains(embed.Type+embed.Media.Type, ".video")
+	pics := p.Embed.pictures()
+	return reply{Post: p, ParentURI: parent.URI, Parent: parent.Record.Text, Media: media || len(pics) > 0 || strings.Contains(embed.Type, ".gallery"), Pictures: pics}
+}
+
+func download(ctx context.Context, db *sql.DB, link string, progress report) (thread, error) {
+	uri, err := threadURI(ctx, link)
+	if err != nil {
+		return thread{}, err
 	}
-	queue := []string{"at://" + id + "/app.bsky.feed.post/" + m[2]}
+	return loadThread(ctx, db, uri, progress, scanOptions{})
+}
+
+func crawl(ctx context.Context, db *sql.DB, anchor string, progress report, fresh bool) (thread, error) {
+	var t thread
+	queue := []string{anchor}
 	seen, loaded := map[string]bool{}, map[string]bool{}
 	for len(queue) > 0 {
 		uri := queue[0]
@@ -231,7 +262,7 @@ func download(ctx context.Context, db *sql.DB, link string, progress report) (th
 			continue
 		}
 		loaded[uri] = true
-		root, cached, err := readBranch(ctx, db, uri)
+		root, cached, err := getBranch(ctx, db, uri, fresh)
 		if err != nil {
 			return t, err
 		}
@@ -257,9 +288,7 @@ func download(ctx context.Context, db *sql.DB, link string, progress report) (th
 				}
 				if !seen[p.URI] {
 					seen[p.URI] = true
-					embed := p.Record.Embed
-					media := strings.Contains(embed.Type+embed.Media.Type, ".images") || strings.Contains(embed.Type+embed.Media.Type, ".video")
-					t.Replies = append(t.Replies, reply{Post: p, Parent: b.Post.Record.Text, Media: media})
+					t.Replies = append(t.Replies, makeReply(p, b.Post))
 				}
 				walk(child)
 			}

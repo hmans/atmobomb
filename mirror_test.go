@@ -133,7 +133,7 @@ func TestBranchExpiry(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		root, hit, err := readBranch(ctx, db, "root")
+		root, hit, err := getBranch(ctx, db, "root", false)
 		if err != nil || hit != want || root.Post.Record.Text != "hello" {
 			t.Fatal(root, hit, err)
 		}

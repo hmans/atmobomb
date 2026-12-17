@@ -11,34 +11,13 @@ import (
 
 func (m *review) flash(s string) { m.feedback = s; m.until = time.Now().Add(1800 * time.Millisecond) }
 
-func (m review) chatter() string {
-	if time.Now().Before(m.until) {
-		return m.feedback
-	}
-	if m.selected[m.pos] {
-		return "I have put a tiny traffic cone on this one."
-	}
-	lines := []string{
-		"I have read the replies and would like a new job.",
-		"Do NOT feed the replies after midnight.",
-		"Somewhere, perfectly good grass is going untouched.",
-		"The vibes have violated the Geneva Conventions.",
-		"My therapist says this counts as exposure therapy.",
-		"I can hear the discourse through the concrete.",
-	}
-	return lines[m.pos%len(lines)]
-}
-
 func (m review) detailHeight() int { return max(1, m.h-5) }
 
 func (m review) lines() []string {
 	c := m.list[m.pos]
 	r := c.items[m.item]
 	p := r.Post
-	reason := r.reason
-	if reason == "" {
-		reason = "No rule matched"
-	}
+	reason := r.summary()
 	var lines []string
 	w := m.width()
 	section := func(label, body string) {
@@ -52,7 +31,39 @@ func (m review) lines() []string {
 		lines = append(lines, "")
 	}
 	section(fmt.Sprintf("☢  REPLY %d/%d   @%s", m.item+1, len(c.items), clean(c.handle)), p.Record.Text)
-	section("Match", reason)
+	section("Reason", reason)
+	for i, pic := range r.Pictures {
+		if pic.Meme.title() == "" {
+			continue
+		}
+		label := fmt.Sprintf("Image %d · %s", i+1, pic.Meme.title())
+		if action := m.p.memeRule(pic).Action; action != "" {
+			label += " · " + action
+		}
+		section(label, pic.Meme.Description)
+	}
+	if len(c.items) > 1 {
+		var more []string
+		for i, other := range c.items {
+			if i != m.item && len(other.reasons) > 0 {
+				more = append(more, fmt.Sprintf("Reply %d · %s", i+1, other.summary()))
+			}
+		}
+		if len(more) > 0 {
+			section("Other replies", strings.Join(more, "\n"))
+		}
+	}
+	if len(r.Pictures) > 0 {
+		var scores []string
+		for _, rule := range m.p.Rules {
+			if v, ok := r.Scores[rule.ID]; ok {
+				scores = append(scores, fmt.Sprintf("%s %.1f%%  (threshold %.1f%%)", rule.Name, v*100, rule.Threshold*100))
+			}
+		}
+		if len(scores) > 0 {
+			section("Rules for the whole reply", strings.Join(scores, "\n"))
+		}
+	}
 	if m.mode != modeDemo {
 		section("Open on Bluesky", p.link())
 	}
@@ -67,6 +78,10 @@ func (m review) heading() string {
 	label := fmt.Sprintf("%d/%d selected", len(m.selected), len(m.list))
 	if m.gaps > 0 {
 		label += fmt.Sprintf(" · %d gaps", m.gaps)
+	}
+	if m.mode != modeDemo && m.meter != nil && m.width() >= 46 {
+		stat := m.meter.read()
+		label = usd(stat.Run) + "  " + label
 	}
 	return m.header(label)
 }
@@ -98,6 +113,9 @@ func (m review) roster(w, n int) []string {
 	rows := []string{m.heading()}
 	tall := m.h >= 18
 	preview := min(7, max(2, m.h-12))
+	if len(m.list[m.pos].items[m.item].Pictures) > 0 {
+		preview = min(18, max(2, m.h/2-1))
+	}
 	if tall {
 		meter := min(20, w/3)
 		filled := meter * n / len(m.list)
@@ -105,16 +123,32 @@ func (m review) roster(w, n int) []string {
 			filled = max(1, filled)
 		}
 		bar := accent.Render(strings.Repeat("▰", filled)) + muted.Render(strings.Repeat("▱", meter-filled))
-		rows = append(rows, fmt.Sprintf("Silo %s   Row %d/%d", bar, m.pos+1, len(m.list)))
+		line := fmt.Sprintf("Silo %s   Row %d/%d", bar, m.pos+1, len(m.list))
+		if m.savedAt != "" {
+			line += muted.Render("   Saved " + m.savedAt)
+		}
+		rows = append(rows, line)
 	}
-	col := min(35, (w-7)/2)
+	col := min(32, (w-7)*2/5)
 	if w >= 48 {
-		rows = append(rows, muted.Render("     "+fit("Account", col)+"  Match"))
+		rows = append(rows, muted.Render("     "+fit("Account", col)+"  Reason"))
 	}
-	// Two help rows, footer divider, preview divider and optional mascot caption.
+	// Two help rows and two dividers.
 	size := m.h - len(rows) - preview - 4
-	if tall {
+	note := ""
+	if m.meter != nil {
+		if stop := m.meter.read().Stop; stop != "" {
+			note = stop + " · $ budget"
+		}
+	}
+	if m.feedback != "" && time.Now().Before(m.until) {
+		note = m.feedback
+	}
+	if tall && note != "" {
 		size--
+	}
+	if size < 1 {
+		preview = max(2, preview+size-1)
 	}
 	size = max(1, min(len(m.list), size))
 	start := max(0, min(m.pos-size/2, len(m.list)-size))
@@ -123,13 +157,22 @@ func (m review) roster(w, n int) []string {
 	}
 	rows = append(rows, ruleLine(w))
 	rows = append(rows, m.preview(w, preview)...)
-	if tall {
-		rows = append(rows, muted.Render("☣  "+m.chatter()))
+	if tall && note != "" {
+		rows = append(rows, muted.Render(note))
+	}
+	if len(m.memes) > 0 {
+		if w < 54 {
+			return m.footer(rows, "↑↓ move  ↵ post  tab memes", "space mark  b review  q quit")
+		}
+		if len(m.list[m.pos].items[m.item].Pictures) > 0 {
+			return m.footer(rows, mint.Render("↑↓ move  ←→ replies  space toggle  enter details  i image  tab memes"), "s group  S suggest  x ignore  b review  n clear  a matches  $ costs  q quit")
+		}
+		return m.footer(rows, mint.Render("↑↓ move  ←→ replies  space toggle  enter details"), "tab memes  a matches  n clear  i image  $ costs  b review  q quit")
 	}
 	if w < 54 {
-		return m.footer(rows, "↑↓ move  ←→ reply  ↵ details", "space mark  b review  q quit")
+		return m.footer(rows, "↑↓ move  ←→ reply  ↵ details", "i image  $ costs  b review q")
 	}
-	return m.footer(rows, mint.Render("↑↓ move   ←→ replies   space toggle   enter details"), "a select matches   n clear   b review blocks   q quit")
+	return m.footer(rows, mint.Render("↑↓ move   ←→ replies   space toggle   enter details"), "a matches  n clear  i image  $ costs  b review  q quit")
 }
 
 func (m review) accountRow(i, col, w int) string {
@@ -142,7 +185,11 @@ func (m review) accountRow(i, col, w int) string {
 		cursor = "❯"
 	}
 	name := fit("@"+clean(row.handle), col)
-	line := fit(cursor+" "+mark+"  "+name+"  "+clean(row.reason), w)
+	suffix := ""
+	if row.extra > 0 {
+		suffix = fmt.Sprintf(" +%d", row.extra)
+	}
+	line := fit(cursor+" "+mark+"  "+name+"  "+clean(row.reason), w-len(suffix)) + suffix
 	if i == m.pos {
 		return focus.Render(line)
 	}
@@ -159,11 +206,26 @@ func (m review) preview(w, preview int) []string {
 	if m.mode != modeDemo {
 		label = ansi.SetHyperlink(r.Post.link()) + label + " ↗" + ansi.ResetHyperlink()
 	}
-	reason := r.reason
-	if reason == "" {
-		reason = "No rule matched"
-	}
+	reason := r.summary()
 	text := clean(r.Post.Record.Text)
+	if len(r.Pictures) > 0 {
+		label += fmt.Sprintf("  i enlarge ×%d", len(r.Pictures))
+		if preview >= 3 {
+			pic := r.Pictures[r.primary().image]
+			reason = ""
+			if r.primary().score > 0 {
+				reason = r.primary().label + "  "
+			}
+			if count := len(m.groups[pic.Group]); count > 1 {
+				reason += fmt.Sprintf("×%d accounts  ", count)
+			}
+			if text == "" && pic.Meme.Name != "" {
+				text = pic.Meme.Description
+			}
+			reason += m.p.memeRule(pic).Action
+		}
+		return m.inlinePictures(r, w, preview, gold.Bold(true).Render(label)+"  "+clean(reason), text)
+	}
 	if strings.TrimSpace(text) == "" {
 		text = "No text. Open the post to inspect the media."
 	}
@@ -203,6 +265,12 @@ func (m review) View() tea.View {
 		rows = []string{m.mode + " · " + fmt.Sprint(n) + " selected", "Resize to 32×10", "q quit"}
 	case len(m.pending) > 0:
 		rows = m.manifest(w, n)
+	case m.costs:
+		rows = m.budgetPanel()
+	case m.pictureView:
+		rows = m.photoPanel()
+	case m.showMemes:
+		rows = m.memePanel(w)
 	case m.detail:
 		rows = m.details(w)
 	default:

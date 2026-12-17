@@ -50,7 +50,7 @@ func TestScanFrames(t *testing.T) {
 		t.Fatal("no explosion")
 	}
 	a.Update(frame(a.burst.Add(2 * time.Second)))
-	if a.phase != reviewing || len(a.selected) != 0 || a.approved {
+	if a.phase != reviewing || len(a.selected) != 2 || a.selected[2] || a.approved {
 		t.Fatal("unsafe review state")
 	}
 }
@@ -191,5 +191,55 @@ func TestConfirmationUsesReviewedOrder(t *testing.T) {
 	a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if a.phase != complete || a.summary != "2 selected · no changes" {
 		t.Fatal(a.phase, a.summary)
+	}
+}
+
+func TestOrbitFrames(t *testing.T) {
+	var previous string
+	for _, frame := range []struct{ seconds, charge float64 }{{0, 0}, {.4, 0}, {3.7, 0}, {4, .3}, {4.2, .9}} {
+		rows := orbitFrame(frame.seconds, frame.charge)
+		if len(rows) != 11 {
+			t.Fatal(len(rows))
+		}
+		for _, row := range rows {
+			if ansi.StringWidth(row) != 25 {
+				t.Fatal(ansi.Strip(row))
+			}
+		}
+		rendered := ansi.Strip(strings.Join(rows, "\n"))
+		if rendered == previous {
+			t.Fatal("stationary orbit")
+		}
+		previous = rendered
+	}
+}
+
+func TestBlastLayout(t *testing.T) {
+	for _, size := range [][2]int{{28, 5}, {46, 10}, {68, 13}, {76, 22}, {108, 38}} {
+		w, h := size[0], size[1]
+		for _, age := range []float64{0, .32, windup, .52, .85, 1.08, 1.6} {
+			rows := blastRows(w, h, age, 1.1)
+			if len(rows) != h {
+				t.Fatalf("height %d, want %d", len(rows), h)
+			}
+			for _, row := range rows {
+				if ansi.StringWidth(row) > w {
+					t.Fatalf("overflow at %.2f: %s", age, ansi.Strip(row))
+				}
+			}
+		}
+	}
+}
+
+func TestNoMotionSkipsBlasts(t *testing.T) {
+	p, _ := embeddedPolicy()
+	a := &application{still: true, review: review{p: p, mode: modeDemo}}
+	a.finishScan(scanned{t: demoThread()}, false)
+	if a.phase != reviewing || !a.burst.IsZero() {
+		t.Fatal("scan started an animation")
+	}
+	_, cmd := a.finale()
+	if _, ok := cmd().(tea.QuitMsg); !ok || !a.burst.IsZero() {
+		t.Fatal("receipt started an animation")
 	}
 }
