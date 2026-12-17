@@ -1,0 +1,24 @@
+# Your Bluesky handle, e.g. "alice.bsky.social"
+handle = ""
+model = "liquid/d1.3"
+
+[[rules]]
+id = "death_wish"
+icon = "💀"
+name = "Death wish"
+instructions = "The reply author wishes death or serious harm on the original poster. Exclude quotations, condemnation and reporting."
+threshold = 0.85
+
+[[rules]]
+id = "violence"
+icon = "🥊"
+name = "Threat of violence"
+instructions = "The reply author threatens, encourages or endorses physical violence against a participant. Exclude quotations that condemn threats."
+threshold = 0.85
+
+[[rules]]
+id = "ai_hostility"
+icon = "🤖"
+name = "AI hostility"
+instructions = "The target reply explicitly insults people for using generative AI. Require an explicit reference to AI use in the reply itself. General hostility, criticism of technology and the topic of the parent alone do not qualify."
+threshold = 0.95

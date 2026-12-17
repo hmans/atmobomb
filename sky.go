@@ -1,0 +1,274 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const appView = "https://public.api.bsky.app/xrpc/"
+
+var client = &http.Client{Timeout: 35 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+type obj = map[string]any
+
+func request(ctx context.Context, endpoint, token string, body, out any) error {
+	return requestHeaders(ctx, endpoint, token, body, out, nil)
+}
+
+func requestHeaders(ctx context.Context, endpoint, token string, body, out any, headers *http.Header) error {
+	method := "GET"
+	var data []byte
+	if body != nil {
+		method = "POST"
+		var err error
+		data, err = json.Marshal(body)
+		if err != nil {
+			return err
+		}
+	}
+	for retry := 0; ; retry++ {
+		req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(data))
+		if err != nil {
+			return err
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			return err
+		}
+		if res.StatusCode == 429 && retry < 3 {
+			res.Body.Close()
+			delay := time.Second << retry
+			if n, err := time.ParseDuration(res.Header.Get("Retry-After") + "s"); err == nil && n > delay {
+				delay = n
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(delay):
+				continue
+			}
+		}
+		defer res.Body.Close()
+		dec := json.NewDecoder(io.LimitReader(res.Body, 64<<20))
+		if res.StatusCode != 200 {
+			var e struct{ Error string }
+			_ = dec.Decode(&e)
+			return fmt.Errorf("%s: HTTP %d %s", req.URL.Path, res.StatusCode, e.Error)
+		}
+		if headers != nil {
+			*headers = res.Header
+		}
+		return dec.Decode(out)
+	}
+}
+
+var postPath = regexp.MustCompile(`^/profile/([a-zA-Z0-9.:-]+)/post/([a-zA-Z0-9._~:-]+)/?$`)
+var pdsHost = regexp.MustCompile(`^https://[a-z0-9.-]+\.bsky\.network$`)
+
+func resolve(ctx context.Context, handle string) (string, error) {
+	var profile struct{ DID string }
+	err := request(ctx, appView+"app.bsky.actor.getProfile?actor="+url.QueryEscape(strings.TrimPrefix(handle, "@")), "", nil, &profile)
+	if err == nil && !strings.HasPrefix(profile.DID, "did:") {
+		err = fmt.Errorf("missing account DID")
+	}
+	return profile.DID, err
+}
+
+type sky struct{ base, did string }
+
+func account(ctx context.Context, handle string) (sky, error) {
+	did, err := resolve(ctx, handle)
+	if err != nil {
+		return sky{}, err
+	}
+	if !strings.HasPrefix(did, "did:plc:") {
+		return sky{}, fmt.Errorf("only Bluesky-hosted PLC accounts supported")
+	}
+	var doc struct {
+		ID      string
+		Service []struct{ Type, ServiceEndpoint string }
+	}
+	if err = request(ctx, "https://plc.directory/"+did, "", nil, &doc); err != nil {
+		return sky{}, err
+	}
+	for _, s := range doc.Service {
+		if doc.ID == did && s.Type == "AtprotoPersonalDataServer" && pdsHost.MatchString(s.ServiceEndpoint) {
+			return sky{s.ServiceEndpoint + "/xrpc/", did}, nil
+		}
+	}
+	return sky{}, fmt.Errorf("no trusted Bluesky PDS for account")
+}
+
+// Require the same repository commit for the follow check and each write.
+func (s sky) block(ctx context.Context, db *sql.DB, password string, ids []string, progress report) (int, error) {
+	if password == "" {
+		return 0, fmt.Errorf("set BSKY_APP_PASSWORD")
+	}
+	var session struct{ DID, AccessJwt string }
+	if err := request(ctx, s.base+"com.atproto.server.createSession", "", obj{"identifier": s.did, "password": password}, &session); err != nil {
+		return 0, err
+	}
+	if session.DID != s.did || session.AccessJwt == "" {
+		return 0, fmt.Errorf("session mismatch")
+	}
+	g, err := s.snapshot(ctx, db, true, progress)
+	if err != nil {
+		return 0, err
+	}
+	var writes []obj
+	var targets []string
+	for _, id := range ids {
+		if !strings.HasPrefix(id, "did:") || g.protected[id] {
+			continue
+		}
+		g.protected[id] = true
+		targets = append(targets, id)
+		writes = append(writes, obj{"$type": "com.atproto.repo.applyWrites#create", "collection": "app.bsky.graph.block", "value": obj{"$type": "app.bsky.graph.block", "subject": id, "createdAt": time.Now().UTC().Format(time.RFC3339Nano)}})
+	}
+	n := 0
+	total := len(writes)
+	progress.update(apply, 0, total, fmt.Sprintf("%d skipped", len(ids)-total))
+	for len(writes) > 0 {
+		batch := writes[:min(len(writes), 100)]
+		var result struct {
+			Commit  struct{ CID string }
+			Results []receipt
+		}
+		err = request(ctx, s.base+"com.atproto.repo.applyWrites", session.AccessJwt, obj{"repo": s.did, "swapCommit": g.head, "writes": batch}, &result)
+		if err != nil {
+			return n, err
+		}
+		added := targets[n : n+len(batch)]
+		n += len(batch)
+		g.head = result.Commit.CID
+		g.blocked = append(g.blocked, added...)
+		// A cancellation cannot roll back a batch that the server confirmed.
+		if err = g.save(context.WithoutCancel(ctx), db, s.did, added, result.Results); err != nil {
+			return n, fmt.Errorf("could not save confirmed blocks: %w", err)
+		}
+		progress.update(apply, n, total, fmt.Sprintf("%d confirmed", n))
+		writes = writes[len(batch):]
+		if result.Commit.CID == "" && len(writes) > 0 {
+			return n, fmt.Errorf("missing next commit")
+		}
+	}
+	return n, nil
+}
+
+type post struct {
+	URI    string
+	Author struct{ DID, Handle string }
+	Record struct {
+		Text  string
+		Embed struct {
+			Type  string `json:"$type"`
+			Media struct {
+				Type string `json:"$type"`
+			}
+		}
+	}
+	ReplyCount int
+}
+
+type branch struct {
+	Post    post
+	Replies []branch
+}
+
+type reply struct {
+	Post   post
+	Parent string
+	Media  bool
+	Scores map[string]float64
+}
+
+type thread struct {
+	Root    post
+	Replies []reply
+	Gaps    int
+	Cached  int
+}
+
+func download(ctx context.Context, db *sql.DB, link string, progress report) (thread, error) {
+	var t thread
+	progress.update(fetch, 0, 0, "Opening thread")
+	u, err := url.Parse(link)
+	if err != nil || u.Host != "bsky.app" || u.Scheme != "https" {
+		return t, fmt.Errorf("expected https://bsky.app/profile/…/post/…")
+	}
+	m := postPath.FindStringSubmatch(u.Path)
+	if m == nil {
+		return t, fmt.Errorf("invalid post URL")
+	}
+	id, err := resolve(ctx, m[1])
+	if err != nil {
+		return t, err
+	}
+	if err = prepareThreads(ctx, db); err != nil {
+		return t, err
+	}
+	queue := []string{"at://" + id + "/app.bsky.feed.post/" + m[2]}
+	seen, loaded := map[string]bool{}, map[string]bool{}
+	for len(queue) > 0 {
+		uri := queue[0]
+		queue = queue[1:]
+		if loaded[uri] {
+			continue
+		}
+		loaded[uri] = true
+		root, cached, err := readBranch(ctx, db, uri)
+		if err != nil {
+			return t, err
+		}
+		before := len(t.Replies)
+		if t.Root.URI == "" {
+			t.Root = root.Post
+			seen[uri] = true
+		}
+		var walk func(branch)
+		walk = func(b branch) {
+			if b.Post.ReplyCount > len(b.Replies) {
+				if b.Post.URI == uri {
+					t.Gaps++
+				} else {
+					queue = append(queue, b.Post.URI)
+				}
+			}
+			for _, child := range b.Replies {
+				p := child.Post
+				if p.URI == "" || !strings.HasPrefix(p.Author.DID, "did:") {
+					t.Gaps++
+					continue
+				}
+				if !seen[p.URI] {
+					seen[p.URI] = true
+					embed := p.Record.Embed
+					media := strings.Contains(embed.Type+embed.Media.Type, ".images") || strings.Contains(embed.Type+embed.Media.Type, ".video")
+					t.Replies = append(t.Replies, reply{Post: p, Parent: b.Post.Record.Text, Media: media})
+				}
+				walk(child)
+			}
+		}
+		walk(root)
+		if cached {
+			t.Cached += len(t.Replies) - before
+		}
+		progress.update(fetch, len(t.Replies), 0, fmt.Sprintf("%d replies · %d gaps", len(t.Replies), t.Gaps))
+	}
+	return t, nil
+}
