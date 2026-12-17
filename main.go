@@ -14,6 +14,7 @@ import (
 
 func demoThread() thread {
 	var t thread
+	t.Root.Author.Handle = "author.example"
 	t.Root.Record.Text = "I used an AI tool to write a test today."
 	for i, x := range []struct {
 		handle, text, id string
@@ -25,10 +26,10 @@ func demoThread() thread {
 		{"pixel", "I disagree with the whole approach.", "", 0},
 		{"sparrow", "I worry about privacy.", "", 0},
 	} {
-		r := reply{Parent: t.Root.Record.Text, Media: x.text == "", Scores: map[string]float64{x.id: x.score}}
+		r := reply{ParentHandle: t.Root.Author.Handle, Parent: t.Root.Record.Text, Media: x.text == "", Scores: map[string]float64{x.id: x.score}}
 		if r.Media {
 			r.Pictures = []picture{demoPicture()}
-			r.Pictures[0].Group = "demo"
+			r.Pictures[0].Group = "name:smileyface"
 			r.Pictures[0].Meme = memeLabel{Name: "Smiley Face", Description: "A yellow smiley on a dark background."}
 			r.Pictures[0].Class = imageClass{"Reaction", .92}
 			r.Scores = map[string]float64{"death_wish": .01, "violence": .02, "ai_hostility": .03}

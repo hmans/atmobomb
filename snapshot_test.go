@@ -99,7 +99,7 @@ func TestInlineMedia(t *testing.T) {
 	sample := demoThread()
 	r := sample.Replies[2]
 	r.Pictures = append(r.Pictures, r.Pictures[0])
-	m := review{mode: modeDemo, p: p, w: 80, h: 24, list: p.candidates(thread{Replies: []reply{r}}, false), thumbnails: &thumbnailStrip{}}
+	m := review{detail: true, mode: modeDemo, p: p, w: 80, h: 24, list: p.candidates(thread{Replies: []reply{r}}, false), thumbnails: &thumbnailStrip{}}
 	view := ansi.Strip(m.View().Content)
 	if !strings.Contains(view, "▀") || !strings.Contains(view, "×2") || m.pictureView {
 		t.Fatal(view)

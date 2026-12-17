@@ -10,8 +10,6 @@ import (
 )
 
 type review struct {
-	menu                          bool
-	menuPos                       int
 	help                          bool
 	helpOffset                    int
 	native                        *graphics
@@ -19,6 +17,8 @@ type review struct {
 	groups                        map[string][]int
 	frequencies                   map[string]int
 	memes                         []memeRow
+	catalog                       []picture
+	hidden                        []candidate
 	groupPos, member              int
 	showMemes                     bool
 	memeStatus                    string
@@ -32,14 +32,13 @@ type review struct {
 	pictureView, costs            bool
 	list                          []candidate
 	p                             policy
-	mode, root, owner             string
+	mode, owner                   string
+	root                          post
 	pos, item, w, h, scroll, gaps int
 	detail, approved              bool
 	selected                      map[int]bool
 	pending                       []int
-	typed                         string
-	ignition                      [len(confirmWord)]int
-	beat, page                    int
+	beat                          int
 	feedback                      string
 	until                         time.Time
 }
@@ -57,14 +56,12 @@ func (m *review) toggle(i int) {
 	m.selected[i] = true
 }
 
-// The confirmation list and the eventual write use the same ordered selection.
-func (m *review) openManifest() {
+// Freeze the selected accounts until the user confirms or cancels.
+func (m *review) confirmSelection() {
 	if len(m.selected) == 0 {
 		m.flash("Select an account with Space first")
 		return
 	}
-	m.typed = ""
-	m.page = 0
 	m.pending = make([]int, 0, len(m.selected))
 	for i := range m.list {
 		if m.selected[i] {
@@ -81,35 +78,12 @@ func (m review) ids() []string {
 	return ids
 }
 
-func (m *review) confirmKey(k tea.KeyPressMsg) {
-	switch k.String() {
-	case "down", "j":
-		m.page = min(max(0, len(m.pending)-m.manifestSize()), m.page+1)
-	case "up", "k":
-		m.page = max(0, m.page-1)
-	case "esc":
-		m.pending = nil
-		m.typed = ""
-	case "backspace":
-		if m.typed != "" {
-			m.typed = m.typed[:len(m.typed)-1]
-		}
-	case "enter":
-		m.approved = m.typed == confirmWord
-	default:
-		if k.Text != "" && strings.HasPrefix(confirmWord, m.typed+k.Text) {
-			for i := len(m.typed); i < len(m.typed)+len(k.Text); i++ {
-				m.ignition[i] = m.beat
-			}
-			m.typed += k.Text
-		}
-	}
-}
-
-const confirmWord = "BLOCK"
-
 func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch k := msg.(type) {
+	case browserResult:
+		if k.err != nil {
+			m.flash("Could not open browser")
+		}
 	case tea.WindowSizeMsg:
 		m.helpOffset = 0
 		m.w = k.Width
@@ -118,9 +92,8 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.refreshPhoto()
 		}
 		m.scroll = 0
-		m.page = 0
 		if m.tooSmall() {
-			m.typed = ""
+			m.pending = nil
 		}
 	case tea.KeyPressMsg:
 		key := k.String()
@@ -130,7 +103,15 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.tooSmall() {
 			if key == "esc" {
 				m.pending = nil
-				m.typed = ""
+			}
+			return m, nil
+		}
+		if len(m.pending) > 0 {
+			switch key {
+			case "esc":
+				m.pending = nil
+			case "enter":
+				m.approved = true
 			}
 			return m, nil
 		}
@@ -150,61 +131,56 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if len(m.pending) > 0 {
-			m.confirmKey(k)
-			if m.approved {
-				return m, tea.Quit
-			}
-			return m, nil
-		}
 		if m.costs {
 			if key == "esc" || key == "$" || key == "enter" {
 				m.costs = false
 			}
 			return m, nil
 		}
-		if m.menu {
-			m.menuKey(key)
+		if key == "ctrl+b" {
+			m.confirmSelection()
 			return m, nil
 		}
-		if key == "m" {
-			m.menu = true
-			m.menuPos = 0
+		if key == "tab" && !m.pictureView && !m.showMemes && len(m.memes) > 0 {
+			m.showMemes = true
+			m.detail = false
+			m.feedback = ""
+			m.focusMeme()
 			return m, nil
+		}
+		if len(m.list) == 0 && !m.showMemes {
+			return m, nil
+		}
+		if key == "o" {
+			return m, m.openPost()
 		}
 		if m.pictureView {
 			m.photoKey(key)
 			return m, nil
 		}
 		if m.showMemes {
+			if k.Text == "+" || k.Text == "-" {
+				key = k.Text
+			}
 			m.memeKey(key)
 			return m, nil
 		}
 		c := &m.list[m.pos]
 		switch key {
-		case "tab":
-			if len(m.memes) > 0 {
-				m.detail = false
-				m.showMemes = true
-			}
 		case "$":
 			m.costs = m.meter != nil
 		case "i":
 			m.enlarge()
-		case "up", "k":
-			if m.detail {
-				m.scroll = max(0, m.scroll-1)
-			} else {
-				m.pos = max(0, m.pos-1)
-				m.item = 0
+		case "up", "k", "down", "j":
+			next := m.pos + 1
+			if key == "up" || key == "k" {
+				next = m.pos - 1
 			}
-		case "down", "j":
-			if m.detail {
-				m.scroll = min(m.scroll+1, max(0, len(m.lines())-m.detailHeight()))
-			} else {
-				m.pos = min(len(m.list)-1, m.pos+1)
-				m.item = 0
+			if next >= 0 && next < len(m.list) {
+				m.pos, m.item, m.scroll = next, 0, 0
 			}
+		case "pgup", "pgdown":
+			m.scrollDetails(key == "pgdown")
 		case "left", "h":
 			m.item = max(0, m.item-1)
 			m.scroll = 0
@@ -213,16 +189,9 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.scroll = 0
 		case "space", " ":
 			m.toggle(m.pos)
-		case "a":
-			m.selectSuggestions()
-			m.flash("Selection replaced with automatic picks")
-		case "n":
-			m.selected = nil
 		case "enter", "esc":
 			m.detail = key == "enter" && !m.detail
 			m.scroll = 0
-		case "b":
-			m.openManifest()
 		}
 	}
 	return m, nil

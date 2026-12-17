@@ -151,15 +151,14 @@ func TestReview(t *testing.T) {
 		next, _ := m.Update(msg)
 		m = next.(review)
 	}
-	press("a")
+	m.selectSuggestions()
 	press("b")
 	press("enter")
 	if m.approved || len(m.selected) != 2 || m.selected[2] {
 		t.Fatal("invalid confirmation or media preselected")
 	}
-	for _, ch := range "BLOCK" {
-		press(string(ch))
-	}
+	next, _ := m.Update(ctrlB())
+	m = next.(review)
 	press("enter")
 	if !m.approved {
 		t.Fatal("confirmation failed")

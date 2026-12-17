@@ -15,8 +15,9 @@ import (
 var defaults []byte
 
 type rule struct {
-	ID, Name, Instructions, Icon string
-	Threshold                    float64
+	ID, Name, Instructions string
+	Icon                   string // Accepted but ignored in existing configs.
+	Threshold              float64
 }
 
 type imageOptions struct {
@@ -30,7 +31,10 @@ type imageOptions struct {
 		Distance int `toml:"max_hamming_distance"`
 	}
 }
-type memeRule struct{ Name, Icon, Action string }
+type memeRule struct {
+	Name, Action string
+	Icon         string // Accepted but ignored in existing configs.
+}
 
 type policy struct {
 	Memes       []memeRule

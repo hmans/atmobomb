@@ -9,102 +9,39 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-func (m review) bigLocks() bool { return m.h >= 21 && m.width() >= 55 }
-
-func (m review) lockPadding() int { return min(3, max(0, (m.h-19)/4)) }
-
-func (m review) manifestSize() int {
-	height := m.h - 7
-	if m.h >= 16 {
-		height--
-	}
-	if m.bigLocks() {
-		height -= 4 + 2*m.lockPadding()
-	}
-	return max(1, height)
-}
-
-func (m review) manifest(w, n int) []string {
-	rows := []string{m.heading()}
-	live := m.mode == modeLive
-	action := fmt.Sprintf("Simulate %d blocks?", n)
+func (m review) confirmation() []string {
+	n := len(m.pending)
+	noun := "accounts"
 	if n == 1 {
-		action = "Simulate 1 block?"
+		noun = "account"
 	}
-	warning := "No changes will be made."
-	if live {
-		action = fmt.Sprintf("Block %d accounts?", n)
+	question := fmt.Sprintf("Block %d %s?", n, noun)
+	note := "Blocks are public."
+	button := hazard.Render(" Enter · block ")
+	if m.mode != modeLive {
+		question = fmt.Sprintf("Simulate %d blocks?", n)
 		if n == 1 {
-			action = "Block 1 account?"
+			question = "Simulate 1 block?"
 		}
-		warning = "Public blocks. No undo here."
+		note = "No blocks will be sent."
+		button = focus.Render(" Enter · start ")
 	}
-	style := focus
-	if live {
-		style = hazard
+	w := min(56, m.width())
+	center := func(s string) string { return strings.Repeat(" ", max(0, (w-4-ansi.StringWidth(s))/2)) + s }
+	body := []string{center(gold.Bold(true).Render(question)), center(note), center(muted.Render("3-second countdown")), "", center(button + " Esc back")}
+	if w >= 38 && m.h >= 15 {
+		body = append([]string{striped(w-4, m.beat), ""}, body...)
+		body = append(body, "", striped(w-4, m.beat))
 	}
-	rows = append(rows, style.Render(fit(" "+action, w)), warning)
-	if m.h >= 16 {
-		note := "Selected accounts"
-		if live {
-			note = "Follows will be checked again."
-		}
-		rows = append(rows, muted.Render(note))
+	box := panel("Confirm", w, len(body)+2, body)
+	rows := []string{m.heading()}
+	for len(rows) < (m.h-len(box))/2 {
+		rows = append(rows, "")
 	}
-	// Keep the action and the typed confirmation on screen at all times.
-	limit := m.manifestSize()
-	art := gremlin(m.beat, true, true)
-	show := w >= 62 && limit >= 7
-	col := w
-	if show {
-		col -= 19
+	for _, line := range box {
+		rows = append(rows, strings.Repeat(" ", (m.width()-w)/2)+line)
 	}
-	start := min(m.page, max(0, n-limit))
-	for i := range limit {
-		line := ""
-		if start+i < n {
-			account := m.list[m.pending[start+i]]
-			line = fmt.Sprintf(" %3d  @%s", start+i+1, clean(account.handle))
-			if account.reason != "" && col-ansi.StringWidth(line) >= 14 {
-				line += "  " + clean(account.reason)
-			}
-		}
-		if show && i < len(art) {
-			line = fit(line, col) + art[i]
-		}
-		rows = append(rows, line)
-	}
-
-	if n > limit {
-		rows = append(rows, muted.Render("↑↓ inspect selection"))
-	} else {
-		rows = append(rows, muted.Render("Enter starts a 3-second countdown."))
-	}
-	rows = append(rows, striped(w, m.beat))
-	if m.bigLocks() {
-		rows = append(rows, m.codeDisplay(w)...)
-	} else {
-		rows = append(rows, compactCode(len(m.typed)))
-	}
-	button := "Type " + confirmWord + " ↵   esc back"
-	if m.typed == confirmWord {
-		button = hazard.Render("  ●  ENTER  T−03  ") + "  esc back"
-	}
-	return append(rows, m.fuses(button, w))
-}
-
-func compactCode(typed int) string {
-	locks := ""
-	for i, ch := range confirmWord {
-		cell := " " + string(ch) + " "
-		if i < typed {
-			locks += focus.Render(cell)
-		} else {
-			locks += muted.Render("[" + string(ch) + "]")
-		}
-		locks += " "
-	}
-	return " " + locks
+	return rows
 }
 
 func (a *application) receiptView() tea.View {

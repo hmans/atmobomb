@@ -201,13 +201,14 @@ type branch struct {
 }
 
 type reply struct {
-	ParentURI string
-	Post      post
-	Parent    string
-	Media     bool
-	Scores    map[string]float64
-	Pictures  []picture
-	Manual    string
+	ParentURI    string
+	ParentHandle string
+	Post         post
+	Parent       string
+	Media        bool
+	Scores       map[string]float64
+	Pictures     []picture
+	Manual       string
 }
 
 type thread struct {
@@ -240,7 +241,7 @@ func makeReply(p, parent post) reply {
 	embed := p.Record.Embed
 	media := strings.Contains(embed.Type+embed.Media.Type, ".images") || strings.Contains(embed.Type+embed.Media.Type, ".video")
 	pics := p.Embed.pictures()
-	return reply{Post: p, ParentURI: parent.URI, Parent: parent.Record.Text, Media: media || len(pics) > 0 || strings.Contains(embed.Type, ".gallery"), Pictures: pics}
+	return reply{Post: p, ParentURI: parent.URI, ParentHandle: parent.Author.Handle, Parent: parent.Record.Text, Media: media || len(pics) > 0 || strings.Contains(embed.Type, ".gallery"), Pictures: pics}
 }
 
 func download(ctx context.Context, db *sql.DB, link string, progress report) (thread, error) {

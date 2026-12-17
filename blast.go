@@ -21,8 +21,8 @@ func blastRows(w, h int, age, spring float64) []string {
 		return nil
 	}
 	var rows []string
-	if w >= 49 && h >= 19 {
-		rows = marquee(w, age, age, true)
+	if w >= titleWidth && h >= 19 {
+		rows = marquee(w, 7, age, true)
 		h -= len(rows)
 	}
 	if age < windup {

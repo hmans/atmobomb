@@ -6,7 +6,13 @@ import (
 	"strings"
 )
 
+type offense struct {
+	id, title string
+	order     int
+}
+
 type finding struct {
+	offense
 	label     string
 	score     float64 // Only reply rules carry moderation scores.
 	preferred bool
@@ -82,10 +88,11 @@ func (p policy) memeRule(pic picture) memeRule {
 
 func (p policy) evaluate(r reply, counts map[string]int) evidence {
 	e := evidence{reply: r}
-	for _, rule := range p.Rules {
+	for i, rule := range p.Rules {
 		if v := r.Scores[rule.ID]; v >= rule.Threshold {
-			label := fmt.Sprintf("%s %.0f%%", strings.TrimSpace(rule.Icon+" "+rule.Name), 100*v)
-			e.reasons = append(e.reasons, finding{label: label, score: v})
+			title := strings.TrimSpace(rule.Name)
+			label := fmt.Sprintf("%s %.0f%%", title, 100*v)
+			e.reasons = append(e.reasons, finding{offense: offense{"rule:" + rule.ID, title, i}, label: label, score: v})
 		}
 	}
 	for i, pic := range r.Pictures {
@@ -96,18 +103,22 @@ func (p policy) evaluate(r reply, counts map[string]int) evidence {
 			}
 			continue
 		}
-		icon := rule.Icon
-		if icon == "" {
-			icon = "🖼️"
-		}
+		label := p.imageLabel(pic)
 		if pic.Known {
-			icon = "🧬 Known meme ·"
+			label = "Known meme · " + label
 		}
-		label := icon + " " + p.imageLabel(pic)
-		if rule.Action == "suggest" {
-			label += " · suggested"
+		group := offense{"images", "Images to review", len(p.Rules) + 2}
+		if pic.Group != "" && (rule.Action == "suggest" || pic.Meme.Name != "" || counts[pic.Group] > 1) {
+			title := pic.Meme.title()
+			if title == "" {
+				title = "Similar images"
+			}
+			group = offense{"image:" + pic.Group, title, len(p.Rules) + 1}
+			if rule.Action == "suggest" {
+				group.order = len(p.Rules)
+			}
 		}
-		e.reasons = append(e.reasons, finding{label: label, preferred: rule.Action == "suggest", frequency: counts[pic.Group], image: i})
+		e.reasons = append(e.reasons, finding{offense: group, label: label, preferred: rule.Action == "suggest", frequency: counts[pic.Group], image: i})
 	}
 	if r.Manual != "" && (len(r.Pictures) == 0 || len(e.reasons) > 0 || strings.TrimSpace(r.Post.Record.Text) != "") {
 		e.reasons = append(e.reasons, finding{label: r.Manual})
@@ -154,32 +165,50 @@ func (p policy) candidates(t thread, all bool) []candidate {
 		}
 	}
 	byID := map[string]*candidate{}
+	var accounts []*candidate
 	for _, r := range t.Replies {
 		a := r.Post.Author
 		c := byID[a.DID]
 		if c == nil {
 			c = &candidate{did: a.DID, handle: a.Handle}
 			byID[a.DID] = c
+			accounts = append(accounts, c)
 		}
 		c.items = append(c.items, p.evaluate(r, counts))
 	}
 	var list []candidate
-	for _, c := range byID {
+	for _, c := range accounts {
 		sort.SliceStable(c.items, func(i, j int) bool { return c.items[i].primary().before(c.items[j].primary()) })
 		c.summarize()
 		if c.label != "" || all {
 			list = append(list, *c)
 		}
 	}
-	sort.Slice(list, func(i, j int) bool {
-		a, b := list[i], list[j]
-		if a.before(b.finding) {
-			return true
-		}
-		if b.before(a.finding) {
-			return false
-		}
-		return a.did < b.did
-	})
+	p.groupAccounts(list)
 	return list
+}
+
+// Within an offense, preserve the order in which the thread was read.
+func (p policy) groupAccounts(list []candidate) {
+	first := map[string]int{}
+	for i := range list {
+		c := &list[i]
+		if c.id == "" {
+			c.offense = offense{"manual", "Manual review", len(p.Rules) + 3}
+			if c.label == "" {
+				c.offense = offense{"other", "No match", len(p.Rules) + 4}
+			}
+		}
+		if _, seen := first[c.id]; !seen {
+			first[c.id] = i
+		}
+
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		a, b := list[i], list[j]
+		if a.order != b.order {
+			return a.order < b.order
+		}
+		return first[a.id] < first[b.id]
+	})
 }

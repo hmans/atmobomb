@@ -11,70 +11,10 @@ import (
 
 func (m *review) flash(s string) { m.feedback = s; m.until = time.Now().Add(1800 * time.Millisecond) }
 
-func (m review) detailHeight() int { return max(1, m.h-5) }
-
-func (m review) lines() []string {
-	c := m.list[m.pos]
-	r := c.items[m.item]
-	p := r.Post
-	reason := r.summary()
-	var lines []string
-	w := m.width()
-	section := func(label, body string) {
-		lines = append(lines, gold.Bold(true).Render(label))
-		if body == "" {
-			body = "(no text)"
-		}
-		for _, line := range strings.Split(body, "\n") {
-			lines = append(lines, strings.Split(ansi.Hardwrap(clean(line), w, false), "\n")...)
-		}
-		lines = append(lines, "")
-	}
-	section(fmt.Sprintf("☢  REPLY %d/%d   @%s", m.item+1, len(c.items), clean(c.handle)), p.Record.Text)
-	section("Reason", reason)
-	for i, pic := range r.Pictures {
-		if pic.Meme.title() == "" {
-			continue
-		}
-		label := fmt.Sprintf("Image %d · %s", i+1, pic.Meme.title())
-		if action := m.p.memeRule(pic).Action; action != "" {
-			label += " · " + action
-		}
-		section(label, pic.Meme.Description)
-	}
-	if len(c.items) > 1 {
-		var more []string
-		for i, other := range c.items {
-			if i != m.item && len(other.reasons) > 0 {
-				more = append(more, fmt.Sprintf("Reply %d · %s", i+1, other.summary()))
-			}
-		}
-		if len(more) > 0 {
-			section("Other replies", strings.Join(more, "\n"))
-		}
-	}
-	if len(r.Pictures) > 0 {
-		var scores []string
-		for _, rule := range m.p.Rules {
-			if v, ok := r.Scores[rule.ID]; ok {
-				scores = append(scores, fmt.Sprintf("%s %.1f%%  (threshold %.1f%%)", rule.Name, v*100, rule.Threshold*100))
-			}
-		}
-		if len(scores) > 0 {
-			section("Rules for the whole reply", strings.Join(scores, "\n"))
-		}
-	}
-	if m.mode != modeDemo {
-		section("Open on Bluesky", p.link())
-	}
-	if r.Parent != "" && r.Parent != m.root {
-		section("In reply to", r.Parent)
-	}
-	section("Original post", m.root)
-	return lines
-}
-
 func (m review) heading() string {
+	if m.h < 18 && len(m.pending) == 0 && !m.pictureView && m.feedback != "" && time.Now().Before(m.until) {
+		return gold.Render(m.feedback)
+	}
 	label := fmt.Sprintf("%d/%d selected", len(m.selected), len(m.list))
 	if m.gaps > 0 {
 		label += fmt.Sprintf(" · %d gaps", m.gaps)
@@ -86,21 +26,6 @@ func (m review) heading() string {
 	return m.header(label)
 }
 
-func (m review) details(w int) []string {
-	state := "○ not selected"
-	if m.selected[m.pos] {
-		state = "✹ selected"
-	}
-	rows := []string{m.heading(), accent.Render("Reply autopsy") + "   " + state, ruleLine(w)}
-	lines := m.lines()
-	rows = append(rows, lines[m.scroll:min(len(lines), m.scroll+m.detailHeight())]...)
-	help := "↑↓ scroll  ←→ replies  m menu  esc back"
-	if w < 48 {
-		help = "↑↓ scroll  ←→ reply  esc back"
-	}
-	return m.footer(rows, muted.Render(help))
-}
-
 // Keep navigation in the same place as the reply length changes.
 func (m review) footer(rows []string, help ...string) []string {
 	for len(rows) < m.h-len(help)-1 {
@@ -109,23 +34,19 @@ func (m review) footer(rows []string, help ...string) []string {
 	return append(append(rows, ruleLine(m.width())), help...)
 }
 
-func (m review) roster(w, n int) []string {
+func (m review) rosterHeader(w, n int) []string {
 	rows := []string{m.heading()}
 	tall := m.h >= 18
-	preview := min(7, max(2, m.h-12))
-	if len(m.list[m.pos].items[m.item].Pictures) > 0 {
-		preview = min(18, max(2, m.h/2-1))
-	}
 	if tall {
-		rows = append(rows, m.instruments(w, n)...)
+		rows = append(rows, m.bubbleBath(w, n)...)
 	}
-	col := min(32, (w-7)*2/5)
-	if w >= 48 {
-		rows = append(rows, muted.Render("     "+fit("Account", col)+"  Reason"))
-	}
-	// Two help rows and two dividers.
-	size := m.h - len(rows) - preview - 4
 	note := ""
+	if m.savedAt != "" {
+		note = "Saved " + m.savedAt
+	}
+	if m.showMemes && m.memeStatus != "" {
+		note = m.memeStatus
+	}
 	if m.meter != nil {
 		if stop := m.meter.read().Stop; stop != "" {
 			note = stop + " · $ budget"
@@ -134,109 +55,169 @@ func (m review) roster(w, n int) []string {
 	if m.feedback != "" && time.Now().Before(m.until) {
 		note = m.feedback
 	}
-	if tall && note != "" {
-		size--
-	}
-	if size < 1 {
-		preview = max(2, preview+size-1)
-	}
-	size = max(1, min(len(m.list), size))
-	start := max(0, min(m.pos-size/2, len(m.list)-size))
-	for i := start; i < start+size; i++ {
-		rows = append(rows, m.accountRow(i, col, w))
-	}
-	rows = append(rows, ruleLine(w))
-	rows = append(rows, m.preview(w, preview)...)
-	if tall && note != "" {
+	if tall {
 		rows = append(rows, muted.Render(note))
 	}
-	if w < 50 {
-		return m.footer(rows, "↑↓ move  space select  ↵ info", "m menu  b check list  q quit")
-	}
-	return m.footer(rows, mint.Render("↑↓ move  ←→ replies  space select  enter details"), "m menu   b check list   ? help   q quit")
+	return rows
 }
 
-func (m review) accountRow(i, col, w int) string {
-	row := m.list[i]
-	cursor, mark := " ", "○"
-	if m.selected[i] {
-		mark = "✹"
+func (m review) roster(w, n int) []string {
+	rows := m.rosterHeader(w, n)
+	rows = append(rows, m.reviewPanels(w, m.h-len(rows)-2)...)
+	nav := "↑↓ move  space select  enter details"
+	if m.detail {
+		nav = "↑↓ move  space select  enter close"
 	}
-	if i == m.pos {
-		cursor = "❯"
+	actions := "ctrl+b block"
+	if m.mode != modeLive {
+		actions = "ctrl+b simulate"
 	}
-	name := fit("@"+clean(row.handle), col)
-	suffix := ""
-	if row.extra > 0 {
-		suffix = fmt.Sprintf(" +%d", row.extra)
+	if len(m.memes) > 0 {
+		actions += "  tab memes"
 	}
-	line := fit(cursor+" "+mark+"  "+name+"  "+clean(row.reason), w-len(suffix)) + suffix
-	if i == m.pos {
-		return focus.Render(line)
+	if m.detail && len(m.list[m.pos].items) > 1 {
+		nav += "  ←→ replies"
 	}
-	if m.selected[i] {
-		return accent.Render(line)
+	if len(m.list[m.pos].items[m.item].Pictures) > 0 {
+		nav += "  i zoom"
 	}
-	return line
+	if m.mode != modeDemo && w >= 55 {
+		actions += "  o open"
+	}
+	if m.mode != modeDemo && m.meter != nil && w >= 64 {
+		actions += "  $ costs"
+	}
+	if w < 55 {
+		nav = "↑↓ move  space select  ↵ details"
+		if m.detail {
+			nav = "↑↓ move  ↵ close  ←→ replies"
+		}
+	}
+	if w < 45 {
+		nav = "↑↓  space pick  ↵ info  quit"
+		if m.detail {
+			nav = "↑↓  ↵ close  ←→ reply  quit"
+		}
+		actions = "ctrl+b block"
+		if m.mode != modeLive {
+			actions = "ctrl+b test"
+		}
+		if len(m.memes) > 0 {
+			actions += "  tab memes"
+		}
+		return append(rows, nav, actions+"  ?")
+	}
+	return append(rows, mint.Render(nav), actions+"  ? help  q quit")
 }
 
-func (m review) preview(w, preview int) []string {
-	c := m.list[m.pos]
-	r := c.items[m.item]
-	label := fmt.Sprintf("Reply %d/%d", m.item+1, len(c.items))
-	if m.mode != modeDemo {
-		label = ansi.SetHyperlink(r.Post.link()) + label + " ↗" + ansi.ResetHyperlink()
-	}
-	reason := r.summary()
-	text := clean(r.Post.Record.Text)
-	if len(r.Pictures) > 0 {
-		if len(r.Pictures) > 1 {
-			label += fmt.Sprintf("  ×%d images", len(r.Pictures))
-		}
-		if preview >= 3 {
-			pic := r.Pictures[r.primary().image]
-			reason = ""
-			if r.primary().score > 0 {
-				reason = r.primary().label + "  "
-			}
-			if count := len(m.groups[pic.Group]); count > 1 {
-				reason += fmt.Sprintf("×%d accounts  ", count)
-			}
-			if text == "" && pic.Meme.Name != "" {
-				text = pic.Meme.Description
-			}
-			reason += m.p.memeRule(pic).Action
-		}
-		return m.inlinePictures(r, w, preview, gold.Bold(true).Render(label)+"  "+clean(reason), text)
-	}
-	if strings.TrimSpace(text) == "" {
-		text = "No text. Open the post to inspect the media."
-	}
-	art := gremlin(m.beat, m.selected[m.pos], false)
-	col := w
-	if w >= 60 && preview == 7 {
-		col -= 19
-	}
-	pane := []string{gold.Bold(true).Render(label) + "  " + clean(reason)}
-	body := strings.Split(ansi.Hardwrap(text, col, false), "\n")
-	for i := 0; i < preview-1; i++ {
+func panel(title string, w, h int, lines []string) []string {
+	top := muted.Render("╭─ ") + mint.Bold(true).Render(ansi.Truncate(title, w-5, "…"))
+	rows := []string{top + muted.Render(" "+strings.Repeat("─", w-ansi.StringWidth(top)-2)+"╮")}
+	edge := muted.Render("│")
+	for i := range h - 2 {
 		line := ""
-		if i < len(body) {
-			line = body[i]
+		if i < len(lines) {
+			line = lines[i]
 		}
-		if preview >= 5 && i == preview-2 {
-			line = muted.Render("↳ " + clean(r.Parent))
-		} else if i == preview-3 && len(body) > i+1 && preview >= 5 {
-			line = ansi.Truncate(line, col-1, "") + "…"
-		}
-		pane = append(pane, line)
+		rows = append(rows, edge+" "+fit(line, w-4)+" "+edge)
 	}
-	if col < w {
-		for i, line := range pane {
-			pane[i] = fit(line, col) + art[i]
+	return append(rows, muted.Render("╰"+strings.Repeat("─", w-2)+"╯"))
+}
+
+// Keep at least one row visible above the preview.
+func listPanelHeight(h, count int) int {
+	return max(3, min(count+2, h/3))
+}
+
+func (m review) accountHeight(h int) int {
+	if !m.detail {
+		return h
+	}
+	return listPanelHeight(h, len(m.list))
+}
+
+func (m review) reviewPanels(w, h int) []string {
+	top := m.accountHeight(h)
+	rows := panel("Accounts", w, top, m.accountRows(top-2, w-4))
+	if !m.detail {
+		return rows
+	}
+	height := h - top - 2
+	lines := m.detailLines(w-4, height)
+	start := min(m.scroll, max(0, len(lines)-height))
+	end := min(len(lines), start+height)
+	title := "Details"
+	if len(lines) > height {
+		title = fmt.Sprintf("Details  %d–%d/%d", start+1, end, len(lines))
+		if w >= 44 {
+			title += "  ·  PgUp/PgDn scroll"
+		} else {
+			title = "Details  PgUp/PgDn"
 		}
 	}
-	return pane
+	return append(rows, panel(title, w, h-top, lines[start:end])...)
+}
+
+func (m *review) scrollDetails(down bool) {
+	if !m.detail {
+		return
+	}
+	w := m.width()
+	h := m.h - len(m.rosterHeader(w, len(m.selected))) - 2
+	height := h - m.accountHeight(h) - 2
+	step := max(1, height-1)
+	if down {
+		m.scroll = min(m.scroll+step, max(0, len(m.detailLines(w-4, height))-height))
+	} else {
+		m.scroll = max(0, m.scroll-step)
+	}
+}
+
+func (m review) accountRows(height, w int) []string {
+	start := max(0, min(m.pos-height/2, len(m.list)-height))
+	var rows []string
+	for i := start; i < min(len(m.list), start+height); i++ {
+		row := m.list[i]
+		cursor, mark := " ", "[ ]"
+		if m.selected[i] {
+			mark = "[x]"
+		}
+		if i == m.pos {
+			cursor = "❯"
+		}
+		suffix := ""
+		if row.extra > 0 {
+			suffix = fmt.Sprintf(" +%d", row.extra)
+		}
+		// Reserve the same handle column for every category.
+		col := min(31, (w-6)/2, w-13-len(suffix))
+		name := cursor + " " + mark + " " + fit("@"+clean(row.handle), col)
+		if i == m.pos {
+			name = focus.Render(name)
+		} else if m.selected[i] {
+			name = accent.Render(name)
+		}
+		reason := clean(row.reason)
+		if row.score > 0 {
+			reason = fmt.Sprintf("%.0f%%", 100*row.score)
+		}
+		label := row.badge()
+		room := w - col - 7 - len(suffix)
+		if row.preferred {
+			if room < 10 {
+				label = badRating
+			} else {
+				if room >= 14 {
+					label += " " + ansi.Truncate(reason, room-11, "…")
+				}
+				label += " " + badRating
+			}
+		} else if room >= 7+min(5, ansi.StringWidth(reason)) {
+			label += " " + reason
+		}
+		rows = append(rows, name+" "+fit(label, room)+muted.Render(suffix))
+	}
+	return rows
 }
 
 func (m review) View() tea.View {
@@ -248,20 +229,21 @@ func (m review) View() tea.View {
 		rows = []string{m.mode + " · " + fmt.Sprint(n) + " selected", "Resize to 32×10", "q quit"}
 	case m.help:
 		rows = m.helpPanel()
-	case m.menu:
-		rows = m.menuPanel()
 	case len(m.pending) > 0:
-		rows = m.manifest(w, n)
+		rows = m.confirmation()
 	case m.costs:
 		rows = m.budgetPanel()
 	case m.pictureView:
 		rows = m.photoPanel()
 	case m.showMemes:
 		rows = m.memePanel(w)
-	case m.detail:
-		rows = m.details(w)
 	default:
-		rows = m.roster(w, n)
+		if len(m.list) == 0 {
+			rows = m.footer([]string{m.heading(), "", "No accounts to review."}, "tab memes  q quit")
+		} else {
+			rows = m.roster(w, n)
+		}
 	}
+
 	return m.screen(rows)
 }

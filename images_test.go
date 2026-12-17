@@ -46,11 +46,9 @@ func TestImageReview(t *testing.T) {
 	if !strings.Contains(v, "▀") || !strings.Contains(v, "Image 1/1") {
 		t.Fatal(v)
 	}
-	chooseAction(t, &m, "Select similar")
-	if len(m.selected) != 2 || m.selected[2] || m.approved {
-		t.Fatal("wrong similarity selection")
+	if _, err := db.Exec("INSERT INTO memes VALUES(?,unixepoch())", int64(m.currentPhoto().Hash)); err != nil {
+		t.Fatal(err)
 	}
-	chooseAction(t, &m, "Label similar")
 	if err = p.prepareImages(t.Context(), db, db, &sample, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -84,12 +82,12 @@ func TestImageLabelAndRuleScores(t *testing.T) {
 	if m.list[0].score != 0 {
 		t.Fatal("category triggered rule selection")
 	}
-	for _, panel := range [][]string{m.preview(76, 10), m.photoPanel(), m.lines()} {
+	for _, panel := range [][]string{m.photoPanel(), m.detailLines(72, 10)} {
 		if !strings.Contains(ansi.Strip(strings.Join(panel, "\n")), "Threat 98%") {
 			t.Fatal("missing classification")
 		}
 	}
-	if !strings.Contains(strings.Join(m.lines(), "\n"), "Threat of violence 2.0%  (threshold 85.0%)") {
+	if !strings.Contains(strings.Join(m.detailLines(72, 10), "\n"), "Threat of violence 2.0%  (threshold 85.0%)") {
 		t.Fatal("missing subthreshold score")
 	}
 	p.Images.Enabled = false

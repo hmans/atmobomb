@@ -19,9 +19,11 @@ Copy [atombomb.example.toml](atombomb.example.toml) to `atombomb.toml`, set
 With `OPENROUTER_API_KEY` set, scans send text and images to OpenRouter
 and can cost money, even in a dry run. Use `--local` to skip OpenRouter.
 
-Use **↑ ↓** to review suggestions, **Space** to change the selection,
-**m** for more actions and **b** to check the final list.
+Use **↑ ↓** to move and **Space** to select. **Enter** toggles details below
+the list. **PgUp/PgDn** scrolls them. **o** opens the post in your browser.
+**Tab** switches to memes. **+** ignores a meme, **-** preselects matching
+accounts and **0** resets the rating. Other rules still apply.
 
-To apply public blocks, set `BSKY_APP_PASSWORD` to a Bluesky app password
-and run `./atombomb --live POST_URL`. After **b**, type `BLOCK` and press
-**Enter**. **Esc** cancels the three-second countdown.
+Press **Ctrl+B** and confirm with **Enter**. **Esc** cancels the three-second
+countdown. To apply public blocks, set `BSKY_APP_PASSWORD` to a Bluesky app
+password and run `./atombomb --live POST_URL`.

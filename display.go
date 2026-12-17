@@ -136,8 +136,12 @@ func (a *application) View() tea.View {
 	}
 	header := a.header(clock)
 	var body []string
-	if wide && a.h >= 23 && a.phase == scanning {
-		body = marquee(width, seconds, 0, false)
+	if width >= titleWidth && a.h >= 23 && a.phase == scanning {
+		height := 7
+		if !a.still {
+			height += 2 * min(2, (a.h-23)/2)
+		}
+		body = marquee(width, height, seconds, false)
 	} else if a.phase == writing {
 		body = append(body, "")
 	}
@@ -146,7 +150,7 @@ func (a *application) View() tea.View {
 		if a.phase == writing {
 			body = append(body, mint.Render(fmt.Sprintf("%d selected · Follows protected", len(a.pending))))
 		} else {
-			caption := gold.Render("⚠  ") + transmission(s, seconds)
+			caption := transmission(s, seconds)
 			body = append(body, strings.Repeat(" ", max(0, (width-ansi.StringWidth(caption))/2))+caption)
 		}
 	}

@@ -48,50 +48,15 @@ func (m review) currentPhoto() *picture {
 	return &pics[m.imageIndex]
 }
 
-func (m *review) selectSimilar(pic *picture) {
-	if !m.p.Images.Similarity.Enabled || len(pic.Data) == 0 {
-		m.flash("Similarity unavailable")
+func (m *review) enlarge() {
+	m.imageIndex = m.list[m.pos].items[m.item].primary().image
+	if m.currentPhoto() == nil {
+		m.flash("No image on this reply")
 		return
 	}
-	added := 0
-	for i, c := range m.list {
-		if m.selected[i] {
-			continue
-		}
-	next:
-		for _, r := range c.items {
-			for _, other := range r.Pictures {
-				if len(other.Data) > 0 && similar(pic.Hash, other.Hash, m.p.Images.Similarity.Distance) {
-					m.toggle(i)
-					added++
-					break next
-				}
-			}
-		}
-	}
-	m.flash(fmt.Sprintf("%d newly selected · inspect before blocking", added))
-}
-
-func (m *review) remember(pic *picture) {
-	if !m.p.Images.Similarity.Enabled || len(pic.Data) == 0 {
-		m.flash("Similarity unavailable")
-		return
-	}
-	if m.library == nil {
-		m.flash("Demo · fingerprints are not saved")
-		return
-	}
-	res, err := m.library.Exec("INSERT OR IGNORE INTO memes VALUES(?,unixepoch())", int64(pic.Hash))
-	if err != nil {
-		m.flash("Could not save fingerprint")
-		return
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		m.flash("Fingerprint already saved")
-	} else {
-		m.flash("Fingerprint saved for future scans")
-	}
-	pic.Known = true
+	m.pictureView = true
+	m.feedback = ""
+	m.refreshPhoto()
 }
 
 func (m *review) photoKey(key string) {
@@ -116,9 +81,9 @@ func (m *review) photoKey(key string) {
 func (m review) photoPanel() []string {
 	r := m.list[m.pos].items[m.item]
 	pic := m.currentPhoto()
-	status := "○"
+	status := "[ ]"
 	if m.selected[m.pos] {
-		status = "✹"
+		status = "[x]"
 	}
 	label := fmt.Sprintf("%s Image %d/%d   @%s", status, m.imageIndex+1, len(r.Pictures), clean(m.list[m.pos].handle))
 	if m.mode != modeDemo {
@@ -135,13 +100,17 @@ func (m review) photoPanel() []string {
 		note = pic.Meme.Description
 	}
 	if pic.Known {
-		note = "🧬 Known meme   " + note
+		note = "Known meme   " + note
 	}
 	if time.Now().Before(m.until) && m.feedback != "" {
 		note = m.feedback
 	}
 	rows = append(rows, note)
-	return m.footer(rows, "←→ image  space select", "m menu  esc back")
+	actions := "esc back"
+	if m.mode != modeDemo {
+		actions = "o open post  " + actions
+	}
+	return m.footer(rows, "←→ image  space select", actions)
 }
 
 func (m review) budgetPanel() []string {
@@ -182,35 +151,19 @@ type thumbnailStrip struct {
 	lines         []string
 }
 
-func (m review) inlinePictures(r evidence, w, h int, label, text string) []string {
-	rows := []string{label}
-	if text != "" && h > 3 {
-		rows = append(rows, ansi.Truncate(text, w, "…"))
-	}
-	col := (w - len(r.Pictures) + 1) / len(r.Pictures)
-	if h >= 3 {
-		captions := make([]string, len(r.Pictures))
-		for i, pic := range r.Pictures {
-			caption := m.p.imageLabel(pic)
-			if len(r.Pictures) > 1 && i == r.primary().image {
-				caption = "❯ " + caption
-			}
-			captions[i] = fit(caption, col)
-		}
-		rows = append(rows, mint.Render(strings.Join(captions, " ")))
-	}
-	height := h - len(rows)
-	if pixels := m.native.rows(r.Pictures, w, height); pixels != nil {
-		return append(rows, pixels...)
+func (m review) pictureRows(pics []picture, w, height int) []string {
+	col := (w - len(pics) + 1) / len(pics)
+	if pixels := m.native.rows(pics, w, height); pixels != nil {
+		return pixels
 	}
 	strip := m.thumbnails
 	if strip == nil {
 		strip = &thumbnailStrip{}
 	}
-	if strip.first != &r.Pictures[0] || strip.width != w || strip.height != height || strip.mono != m.mono {
-		*strip = thumbnailStrip{first: &r.Pictures[0], width: w, height: height, mono: m.mono, lines: make([]string, height)}
+	if strip.first != &pics[0] || strip.width != w || strip.height != height || strip.mono != m.mono {
+		*strip = thumbnailStrip{first: &pics[0], width: w, height: height, mono: m.mono, lines: make([]string, height)}
 
-		for k, pic := range r.Pictures {
+		for k, pic := range pics {
 			lines := renderPhoto(pic.Data, col, height, m.mono)
 			for i := range height {
 				if k > 0 {
@@ -224,5 +177,5 @@ func (m review) inlinePictures(r evidence, w, h int, label, text string) []strin
 			}
 		}
 	}
-	return append(rows, strip.lines...)
+	return strip.lines
 }

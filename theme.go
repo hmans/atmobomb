@@ -10,13 +10,14 @@ import (
 )
 
 var (
-	ink    = lipgloss.Color("#181527")
-	mint   = lipgloss.NewStyle().Foreground(lipgloss.Color("#73FAD3"))
-	gold   = lipgloss.NewStyle().Foreground(lipgloss.Color("#FFD485"))
-	accent = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FF875F"))
-	muted  = lipgloss.NewStyle().Foreground(lipgloss.Color("#999CAF"))
-	focus  = lipgloss.NewStyle().Bold(true).Background(mint.GetForeground()).Foreground(ink)
-	hazard = lipgloss.NewStyle().Bold(true).Background(lipgloss.Color("#FF557D")).Foreground(ink)
+	ink       = lipgloss.Color("#181527")
+	mint      = lipgloss.NewStyle().Foreground(lipgloss.Color("#73FAD3"))
+	gold      = lipgloss.NewStyle().Foreground(lipgloss.Color("#FFD485"))
+	accent    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FF875F"))
+	replyText = lipgloss.NewStyle().Foreground(lipgloss.Color("#F3F4FC"))
+	muted     = lipgloss.NewStyle().Foreground(lipgloss.Color("#999CAF"))
+	focus     = lipgloss.NewStyle().Bold(true).Background(mint.GetForeground()).Foreground(ink)
+	hazard    = lipgloss.NewStyle().Bold(true).Background(lipgloss.Color("#FF557D")).Foreground(ink)
 )
 
 // Keep post and configuration text separate from terminal control sequences.
@@ -37,7 +38,7 @@ func fit(s string, w int) string {
 	return s + strings.Repeat(" ", max(0, w-ansi.StringWidth(s)))
 }
 
-func (m review) width() int { return max(1, min(108, m.w-4)) }
+func (m review) width() int { return max(1, min(160, m.w-4)) }
 
 func (m review) tooSmall() bool { return m.w < 32 || m.h < 10 }
 
@@ -53,7 +54,7 @@ func (m review) header(status string) string {
 		left += "  " + clean(m.owner)
 	}
 	if room >= 44 {
-		left = accent.Render("☢ ATOMBOMB") + "  " + left
+		left = accent.Render(titleWord) + "  " + left
 	}
 	return fit(left, room) + " " + gold.Render(status)
 }
@@ -70,3 +71,37 @@ func (m review) screen(rows []string) tea.View {
 }
 
 func ruleLine(w int) string { return muted.Render(strings.Repeat("─", w)) }
+
+var badRating = accent.Render("BAD")
+
+// Group colors identify categories, independent of confidence or selection.
+var groupColors = []string{"#FF977D", "#FFD485", "#C6A0FF", "#83CAFF", "#97E6AD", "#FFA4D3"}
+
+func (o offense) badge() string {
+	tag, color := "REVIEW", "#ADB2CA"
+	switch {
+	case strings.HasPrefix(o.id, "rule:"):
+		color = groupColors[o.order%len(groupColors)]
+		switch o.id {
+		case "rule:death_wish":
+			tag = "DEATH"
+		case "rule:violence":
+			tag = "THREAT"
+		case "rule:ai_hostility":
+			tag = "AI"
+		default:
+			tag = "RULE"
+			words := strings.FieldsFunc(o.title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+			if len(words) > 0 {
+				tag = ansi.Truncate(strings.ToUpper(words[0]), 6, "")
+			}
+		}
+	case strings.HasPrefix(o.id, "image:name:"):
+		tag, color = "MEME", "#97E6AD"
+	case o.id == "images", strings.HasPrefix(o.id, "image:"):
+		tag, color = "IMAGE", "#83CAFF"
+	case o.id == "other":
+		tag = "OTHER"
+	}
+	return lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Render(fit(tag, 6))
+}

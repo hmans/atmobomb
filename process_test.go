@@ -72,10 +72,9 @@ func TestConsole(t *testing.T) {
 		for _, state := range []string{"results", "detail", "confirm"} {
 			m.pending = nil
 			if state == "confirm" {
-				m.openManifest()
+				m.confirmSelection()
 			}
 			m.detail = state == "detail"
-			m.typed = "BL"
 			v := m.View()
 			if m.w == 80 {
 				t.Log("\n" + ansi.Strip(v.Content))
@@ -83,7 +82,7 @@ func TestConsole(t *testing.T) {
 			if !strings.Contains(v.Content, "DEMO") || !strings.Contains(v.Content, "selected") {
 				t.Fatal(v.Content)
 			}
-			if state == "confirm" && !strings.Contains(v.Content, "esc back") {
+			if state == "confirm" && !strings.Contains(v.Content, "Esc back") {
 				t.Fatal(v.Content)
 			}
 			lines := strings.Split(v.Content, "\n")
@@ -102,9 +101,8 @@ func TestConsole(t *testing.T) {
 func TestSimulationReceipt(t *testing.T) {
 	p, _ := embeddedPolicy()
 	a := &application{phase: reviewing, review: review{list: p.candidates(demoThread(), false), mode: "DEMO", p: p, w: 80, h: 24}}
-	for _, ch := range "abBLOCK" {
-		a.Update(tea.KeyPressMsg{Code: ch, Text: string(ch)})
-	}
+	a.selectSuggestions()
+	a.Update(ctrlB())
 	a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	for n := 3; n > 0; n-- {
 		if a.phase != countdown || a.remaining != n {
@@ -117,47 +115,26 @@ func TestSimulationReceipt(t *testing.T) {
 	}
 }
 
-func TestReviewIconsAndResize(t *testing.T) {
+func TestReviewLabelsAndResize(t *testing.T) {
 	p, err := embeddedPolicy()
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := review{list: p.candidates(demoThread(), false), mode: "LIVE", p: p, w: 80, h: 24}
-	for _, icon := range []string{"💀", "🤖", "🖼"} {
-		if !strings.Contains(m.View().Content, icon) {
-			t.Fatal(icon)
+	for _, label := range []string{"DEATH", "AI ", "MEME"} {
+		if !strings.Contains(m.View().Content, label) {
+			t.Fatal(label)
 		}
 	}
 	m.toggle(0)
-	m.openManifest()
-	m.typed = "BLOCK"
+	m.confirmSelection()
 	if !strings.Contains(m.View().Content, "Block 1 account?") {
 		t.Fatal(m.View().Content)
 	}
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 20, Height: 5})
 	next, _ = next.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if next.(review).approved || next.(review).typed != "" {
+	if next.(review).approved || len(next.(review).pending) != 0 {
 		t.Fatal("hidden confirmation accepted")
-	}
-}
-
-func TestLiveManifestScroll(t *testing.T) {
-	m := review{mode: "LIVE", w: 80, h: 24}
-	for i := range 40 {
-		m.list = append(m.list, candidate{handle: strings.Repeat("x", i+1)})
-	}
-	m.list[39].handle = "last.example"
-	for i := range m.list {
-		m.toggle(i)
-	}
-	m.openManifest()
-	for range 40 {
-		next, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
-		m = next.(review)
-	}
-	v := m.View().Content
-	if !strings.Contains(v, "@last.example") || !strings.Contains(v, "esc back") || m.approved {
-		t.Fatal(v)
 	}
 }
 
@@ -169,22 +146,22 @@ func TestConfirmationUsesReviewedOrder(t *testing.T) {
 	a := &application{phase: reviewing, still: true, review: review{
 		p: p, mode: modeDemo, w: 80, h: 24, list: p.candidates(demoThread(), false),
 	}}
-	typeKeys := func(keys string) {
-		for _, key := range keys {
-			a.Update(tea.KeyPressMsg{Code: key, Text: string(key)})
-		}
-	}
-	typeKeys("abBL")
+	a.selectSuggestions()
+	a.Update(ctrlB())
 	a.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if a.typed != "" || len(a.pending) != 0 || len(a.selected) != 2 {
+	if len(a.pending) != 0 || len(a.selected) != 2 {
 		t.Fatal("cancel must keep only the current selection")
 	}
-	typeKeys("nj k b")
+	// Deselect both, then select in reverse order.
+	for _, code := range []rune{tea.KeySpace, tea.KeyDown, tea.KeySpace, tea.KeySpace, tea.KeyUp, tea.KeySpace} {
+		a.Update(tea.KeyPressMsg{Code: code})
+	}
+	a.Update(ctrlB())
 	ids := a.ids()
 	if len(ids) != 2 || ids[0] != a.list[0].did || ids[1] != a.list[1].did {
 		t.Fatalf("confirmation order: %v", ids)
 	}
-	typeKeys("BLOCK")
+
 	a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	for n := 3; n > 0; n-- {
 		if a.phase != countdown || a.remaining != n {
@@ -251,9 +228,8 @@ func TestLiveCountdown(t *testing.T) {
 	p, _ := embeddedPolicy()
 	a := &application{phase: reviewing, review: review{p: p, mode: modeLive, w: 80, h: 24, list: p.candidates(demoThread(), false)}}
 	arm := func() {
-		for _, key := range "abBLOCK" {
-			a.Update(tea.KeyPressMsg{Code: key, Text: string(key)})
-		}
+		a.selectSuggestions()
+		a.Update(ctrlB())
 		a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		if a.phase != countdown || a.remaining != 3 || a.approved || !a.burst.IsZero() {
 			t.Fatal("not counting down")
@@ -263,7 +239,7 @@ func TestLiveCountdown(t *testing.T) {
 	old := countdownTick{a.countdownStart}
 	a.Update(old)
 	a.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if a.phase != reviewing || len(a.selected) != 2 || len(a.pending) != 0 || a.typed != "" {
+	if a.phase != reviewing || len(a.selected) != 2 || len(a.pending) != 0 {
 		t.Fatal("cancel failed")
 	}
 	arm()
@@ -320,14 +296,15 @@ func TestRadiationIntensity(t *testing.T) {
 			t.Fatal(i)
 		}
 	}
-	if ansi.Strip(geiger(48, 0, 1)) == ansi.Strip(geiger(48, 1, 1)) {
-		t.Fatal("frozen trace")
+	bath := func(beat int) string { return ansi.Strip(strings.Join(isotope(48, 3, beat, .5), "")) }
+	if bath(0) == bath(1) {
+		t.Fatal("frozen bubble bath")
 	}
 	for _, size := range [][2]int{{28, 18}, {52, 22}, {76, 24}, {108, 32}} {
 		m := review{h: size[1], list: make([]candidate, 100)}
 		for _, n := range []int{0, 1, 50, 100} {
-			for _, line := range m.instruments(size[0], n) {
-				if ansi.StringWidth(line) > size[0] {
+			for _, line := range m.bubbleBath(size[0], n) {
+				if ansi.StringWidth(line) != size[0] || !strings.HasPrefix(ansi.Strip(line), "│") || !strings.HasSuffix(ansi.Strip(line), "│") {
 					t.Fatal(ansi.Strip(line))
 				}
 			}
@@ -362,6 +339,44 @@ func TestCenteredScan(t *testing.T) {
 		top, bottom := first-1, a.h-3-last
 		if top-bottom > 1 || bottom-top > 1 {
 			t.Fatal("vertical offset", size, top, bottom)
+		}
+	}
+}
+
+func TestMarquee(t *testing.T) {
+	if titleWord != "ATOMBOMB" {
+		t.Fatal(titleWord)
+	}
+	for _, height := range []int{7, 9, 11} {
+		for _, width := range []int{47, 53, 68, 76, 84} {
+			for _, seconds := range []float64{0, .05, .22, .71, 1.15, 1.61, 2.4} {
+				rows := marquee(width, height, seconds, false)
+				if len(rows) != height {
+					t.Fatal(len(rows))
+				}
+				for _, line := range rows {
+					if ansi.StringWidth(line) != width {
+						t.Fatal(ansi.Strip(line))
+					}
+				}
+				frame := ansi.Strip(strings.Join(rows, "\n"))
+				// The eight letters contain 105 solid cells.
+				if strings.Count(frame, "█") != 105 {
+					t.Fatal("clipped glyphs", frame)
+				}
+				if seconds > 0 && !strings.ContainsAny(frame, "✧✹✦∘") {
+					t.Fatal("no sparks")
+				}
+
+			}
+		}
+	}
+}
+
+func TestFinaleLetters(t *testing.T) {
+	for _, ch := range "KABOOM!!" {
+		if _, ok := glyphs[ch]; !ok {
+			t.Fatalf("missing finale glyph %c", ch)
 		}
 	}
 }

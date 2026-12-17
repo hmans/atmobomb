@@ -22,6 +22,10 @@ func TestKittyGallery(t *testing.T) {
 	sample.Replies[2].Pictures = []picture{pic, pic, pic, pic}
 	a := &application{phase: reviewing, review: review{p: p, mode: modeDemo, w: 112, h: 40, pos: 2, list: p.candidates(sample, false), thumbnails: &thumbnailStrip{}}, graphics: graphics{probe: true}}
 	a.Update(tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
+	if strings.Contains(a.View().Content, "▀") || a.thumbnails.first != nil {
+		t.Fatal("closed details rendered images")
+	}
+	a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if view := a.View().Content; !strings.Contains(view, "▀") || strings.ContainsRune(view, kitty.Placeholder) {
 		t.Fatal("expected blocks before probe response")
 	}

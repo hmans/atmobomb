@@ -18,22 +18,17 @@ func (m review) helpLines() []string {
 	var lines []string
 	add := func(s string) { lines = append(lines, strings.Split(ansi.Wrap(s, m.width(), ""), "\n")...) }
 	add(gold.Render(mode))
-	add(mint.Render("1  Choose accounts"))
-	add("✹ selected   ○ skipped   +2 two more reasons")
-	add("↑ ↓     Move between accounts. ← → changes replies.")
-	add("Enter   Read reasons. Esc returns.")
-	add("Space   Select or deselect this account.")
-	add(mint.Render("2  Optional actions"))
-	add("m       Open the menu. Choose with ↑ ↓ and Enter.")
-	add("Select group once affects only this review.")
-	add("Always select and Ignore save a preference. Reset removes it.")
-	add("Enlarge an image to choose another with ← →.")
-	add("In meme groups, Space selects the entire group.")
-	add(mint.Render("3  Confirm"))
-	add("b       Check the final list. Esc returns to review.")
-	add("Type BLOCK and press Enter. Esc cancels the 3s countdown.")
-	add("q       Quit review without blocking.")
-	add("CPM is a visual effect based on your selection.")
+	add(mint.Render("Accounts"))
+	add("↑↓ move   Space select   Enter show or hide details")
+	add("PgUp/PgDn scroll details   ←→ replies")
+	add("i zoom image   o open post   $ costs   q quit")
+	add("Ctrl+B reviews the count. Enter starts the countdown.")
+	add("Esc cancels before the countdown ends.")
+	add(mint.Render("Tab · Memes"))
+	add("Current memes come first, then saved ones.")
+	add("+ Good ignores this meme. Other rules still apply.")
+	add("- Bad preselects matching accounts for review.")
+	add("0 resets the rating to your config. Tab returns.")
 	return lines
 }
 

@@ -74,7 +74,7 @@ func TestAutomaticMemes(t *testing.T) {
 		for _, size := range [][2]int{{32, 10}, {54, 14}, {80, 24}} {
 			m.w, m.h = size[0], size[1]
 			view := ansi.Strip(m.View().Content)
-			if !strings.Contains(view, "Silence") || !strings.Contains(view, "▀") || len(strings.Split(view, "\n")) > m.h {
+			if !strings.Contains(view, "╭─ Memes") || !strings.Contains(view, "╭─ Preview") || strings.Count(view, "╰─") != 2 || !strings.Contains(view, "Silence") || !strings.Contains(view, "▀") || len(strings.Split(view, "\n")) > m.h {
 				t.Fatal(view)
 			}
 			for _, line := range strings.Split(view, "\n") {
@@ -84,7 +84,7 @@ func TestAutomaticMemes(t *testing.T) {
 			}
 		}
 		press := func(key rune) { next, _ := m.Update(tea.KeyPressMsg{Code: key}); m = next.(review) }
-		press(tea.KeySpace)
+		press('-')
 		if len(m.selected) != 2 || m.approved || m.pending != nil {
 			t.Fatal("wrong group selection")
 		}
@@ -94,7 +94,7 @@ func TestAutomaticMemes(t *testing.T) {
 			t.Fatal("wrong reply")
 		}
 		press(tea.KeyTab)
-		press(tea.KeySpace)
+		press('+')
 		if !m.showMemes || len(m.selected) != 0 {
 			t.Fatal("group toggle failed")
 		}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	tea "charm.land/bubbletea/v2"
 	"strings"
 	"testing"
 
@@ -11,7 +12,7 @@ func TestAccountFirst(t *testing.T) {
 	p, err := parsePolicy(append([]byte(string(defaults)), []byte(`
 [[memes]]
 name = "Silence, Brand!"
-icon = "🦀"
+icon = "unused-icon"
 action = "suggest"
 `)...))
 	if err != nil {
@@ -33,13 +34,29 @@ action = "suggest"
 	if a.showMemes || len(a.selected) != 2 || a.approved || len(a.pending) > 0 || a.list[0].did != "1" || a.list[0].score != .99 || a.list[1].score != 0 {
 		t.Fatal("wrong review state")
 	}
+	for _, width := range []int{32, 48, 80} {
+		for range 2 {
+			rows := a.accountRows(2, width-8)
+			if strings.Contains(rows[0], badRating) || !strings.Contains(rows[1], badRating) || ansi.StringWidth(rows[1]) > width-8 {
+				t.Fatal(rows)
+			}
+			a.toggle(1)
+		}
+	}
+	if strings.Contains(a.View().Content, "· suggested") {
+		t.Fatal("redundant suggestion label in account list")
+	}
+	a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	view := ansi.Strip(a.View().Content)
-	for _, want := range []string{"Reason", "Threat of violence 99%", "+3", "🦀 Silence Brand", "×2 accounts"} {
+	if strings.Contains(view, "unused-icon") {
+		t.Fatal("obsolete icon in review")
+	}
+	for _, want := range []string{"Threat of violence 99%", "THREAT", "+3", "MEME", "×2 accounts"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("missing %s: %s", want, view)
 		}
 	}
-	if !strings.Contains(strings.Join(a.lines(), "\n"), "Death wish 92%") {
+	if !strings.Contains(strings.Join(a.detailLines(72, 10), "\n"), "Death wish 92%") {
 		t.Fatal("secondary rule missing")
 	}
 	if a.list[1].items[0].Pictures[0].Group != "name:silencebrand" {
@@ -65,19 +82,11 @@ func TestMemePreferences(t *testing.T) {
 	if len(a.selected) != 1 || a.showMemes {
 		t.Fatal("unexpected initial selection")
 	}
-	chooseAction(t, &a.review, "Select group once")
-	if len(a.selected) != 2 {
-		t.Fatal("group selection failed")
-	}
-	a = start("alice", false)
-	if len(a.selected) != 1 {
-		t.Fatal("temporary selection persisted")
-	}
-	chooseAction(t, &a.review, "Always select")
+	a.memeKey("-")
 	if len(a.selected) != 2 || len(start("alice", false).selected) != 2 || len(start("bob", false).selected) != 1 {
 		t.Fatal("preference not scoped to account")
 	}
-	chooseAction(t, &a.review, "Ignore")
+	a.memeKey("+")
 	if len(a.selected) != 1 || !a.selected[0] || len(start("alice", false).list) != 1 {
 		t.Fatal("ignore suppressed a rule or kept an ignored image")
 	}
@@ -85,7 +94,7 @@ func TestMemePreferences(t *testing.T) {
 	if len(a.list) != 2 || !strings.Contains(a.list[1].reason, "Ignored · Example") {
 		t.Fatal("cannot restore ignored meme")
 	}
-	chooseAction(t, &a.review, "Reset meme")
+	a.memeKey("0")
 	if len(start("alice", false).list) != 2 {
 		t.Fatal("reset failed")
 	}
@@ -104,5 +113,118 @@ func TestImageOrder(t *testing.T) {
 	list := p.candidates(sample, false)
 	if list[0].did != "1" || list[0].suggested() {
 		t.Fatal("frequency changed selection or sort order")
+	}
+}
+
+func TestGroupByOffense(t *testing.T) {
+	p, _ := embeddedPolicy()
+	var sample thread
+	add := func(handle, rule string, score float64) {
+		r := reply{Scores: map[string]float64{rule: score}}
+		r.Post.Record.Text = "test"
+		r.Post.Author.Handle = handle
+		r.Post.Author.DID = handle
+		sample.Replies = append(sample.Replies, r)
+	}
+	add("first", "violence", .97)
+	add("second", "death_wish", .86)
+	add("third", "violence", .99)
+	add("fourth", "death_wish", .98)
+	add("first", "death_wish", .91)
+	m := review{list: p.candidates(sample, false), p: p}
+	if len(m.list) != 4 {
+		t.Fatal("duplicate account")
+	}
+	for i, want := range []string{"second", "fourth", "first", "third"} {
+		c := m.list[i]
+		if c.did != want {
+			t.Fatal(i, c.did)
+		}
+		m.pos = i
+		for h := 1; h <= 8; h++ {
+			rows := m.accountRows(h, 76)
+			view := ansi.Strip(strings.Join(rows, "\n"))
+			if len(rows) != min(h, len(m.list)) || !strings.Contains(view, "❯ [ ] @"+want) {
+				t.Fatal(view)
+			}
+			if strings.Count(view, "@") != len(rows) || !strings.Contains(view, ansi.Strip(c.badge())) {
+				t.Fatal(view)
+			}
+		}
+	}
+	m.selectSuggestions()
+	m.confirmSelection()
+	if strings.Join(m.ids(), ",") != "second,fourth,first,third" {
+		t.Fatal(m.ids())
+	}
+}
+
+func TestPreferenceMovesAccountWithSelection(t *testing.T) {
+	p, _ := embeddedPolicy()
+	sample := memeSample()
+	for i, r := range sample.Replies {
+		name := "one"
+		if i >= 2 {
+			name = "two"
+		}
+		r.Pictures[0].Group = "name:" + name
+		r.Pictures[0].Meme.Name = name
+	}
+	m := review{list: p.candidates(sample, false), p: p, pos: 1, mode: modeDemo}
+	m.indexMemes("")
+	m.setPreference(&m.list[1].items[0].Pictures[0], "suggest")
+	if m.pos != 0 || m.list[0].did != "1" || !m.selected[0] || m.selected[1] || m.groups["name:two"][0] != 0 {
+		t.Fatal("lost cursor or selection during regroup")
+	}
+	m.setPreference(&m.list[1].items[0].Pictures[0], "suggest")
+	if len(m.selected) != 2 {
+		t.Fatal("stale group index")
+	}
+}
+
+func TestGroupLabels(t *testing.T) {
+	for id, want := range map[string]string{
+		"image:hash": "IMAGE", "image:name:example": "MEME", "images": "IMAGE",
+		"manual": "REVIEW", "other": "OTHER", "rule:custom": "INSULT",
+	} {
+		group := offense{id: id, title: "Insulting comments"}
+		got := ansi.Strip(group.badge())
+		if strings.TrimSpace(got) != want || ansi.StringWidth(got) != 6 {
+			t.Errorf("%s: got %q, want %q in six columns", id, got, want)
+		}
+	}
+}
+
+func TestRestoreHiddenMemeAndRateSavedMeme(t *testing.T) {
+	p, _ := embeddedPolicy()
+	db := testDB(t)
+	if _, err := db.Exec(`INSERT INTO meme_preferences VALUES('alice','name:smileyface','ignore');
+	INSERT INTO meme_labels VALUES('digest',0,'Silence Brand','A crab'),
+	('variant',1,'Silence, Brand!','Another crab')`); err != nil {
+		t.Fatal(err)
+	}
+	sample := demoThread()
+	sample.Replies = sample.Replies[2:3]
+	a := &application{still: true, review: review{p: p, library: db, w: 80, h: 24}}
+	a.finishScan(scanned{s: sky{did: "alice"}, t: sample})
+	if a.err != nil || len(a.list) != 0 || len(a.memes) != 2 || !strings.Contains(a.View().Content, "tab memes") {
+		t.Fatal(a.err, a.View().Content)
+	}
+	press := func(code rune) { a.Update(tea.KeyPressMsg{Code: code}) }
+	press(tea.KeyTab)
+	press(tea.KeyDown)
+	press('-')
+	if !strings.Contains(a.View().Content, "A crab") || len(a.selected) != 0 {
+		t.Fatal(a.View().Content)
+	}
+	press(tea.KeyUp)
+	press('-')
+	press(tea.KeyTab)
+	if len(a.list) != 1 || !a.selected[0] || a.showMemes {
+		t.Fatal(a.View().Content)
+	}
+	prefs, err := loadPreferences(db, "alice")
+	if err != nil || prefs["name:smileyface"] != "suggest" || prefs["name:silencebrand"] != "suggest" {
+		t.Fatal(prefs, err)
 	}
 }
