@@ -61,6 +61,18 @@ func (u upload) String() string { return u.commands }
 // Bubble Tea processes RawMsg before drawing the corresponding placeholders.
 func (a *application) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	g := &a.graphics
+	g.receive(msg)
+	model, cmd := a.update(msg)
+	if !g.enabled || a.phase != reviewing {
+		a.review.native = nil
+		return model, cmd
+	}
+	a.review.native = g
+	return model, g.render(a.review.View, cmd)
+}
+
+func (g *graphics) receive(msg tea.Msg) {
+	g.view = nil
 	switch v := msg.(type) {
 	case uv.KittyGraphicsEvent:
 		if g.probe && v.Options.ID == graphicsQueryID {
@@ -78,22 +90,18 @@ func (a *application) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			g.busy = false
 		}
 	}
-	model, cmd := a.update(msg)
-	g.view = nil
-	if !g.enabled || a.phase != reviewing {
-		a.review.native = nil
-		return model, cmd
-	}
-	a.review.native = g
+}
+
+func (g *graphics) render(draw func() tea.View, cmd tea.Cmd) tea.Cmd {
 	g.wanted = imageArea{}
-	view := a.review.View()
+	view := draw()
 	g.view = &view
 	if g.busy || g.wanted.first == nil || g.loaded != nil && g.loaded.area == g.wanted {
-		return model, cmd
+		return cmd
 	}
 	g.busy = true
 	area, data, previous := g.wanted, g.data, g.loaded
-	return model, tea.Batch(cmd, func() tea.Msg {
+	return tea.Batch(cmd, func() tea.Msg {
 		return tea.RawMsg{Msg: encodeFrame(area, data, previous)}
 	})
 }

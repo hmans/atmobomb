@@ -46,7 +46,7 @@ func (a *application) View() tea.View {
 		labels[connect] = "Sign in"
 		hint = "ctrl+c stop · confirmed blocks remain"
 	} else if a.mode == modeDemo {
-		hint = "enter skip   q quit"
+		hint = "enter skip   esc back   q quit"
 	}
 
 	if a.cancelling {

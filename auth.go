@@ -8,12 +8,11 @@ import (
 	"net"
 	"net/http"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/auth/oauth"
-	"github.com/spf13/cobra"
+
 	"github.com/zalando/go-keyring"
 )
 
@@ -43,7 +42,7 @@ type loginData struct {
 func (l loginData) check(s sky) error {
 	d := l.Session
 	if string(d.AccountDID) != s.did || d.HostURL+"/xrpc/" != s.base {
-		return fmt.Errorf("Bluesky account or server mismatch. Run atmobomb login for the selected account")
+		return fmt.Errorf("Bluesky account or server mismatch. Open atmobomb and sign in for the selected account")
 	}
 	return l.checkScopes()
 }
@@ -51,10 +50,10 @@ func (l loginData) check(s sky) error {
 func (l loginData) checkScopes() error {
 	d := l.Session
 	if !slices.Contains(d.Scopes, "atproto") || !slices.Contains(d.Scopes, blockScope) {
-		return fmt.Errorf("missing create/delete permission. Run atmobomb login again")
+		return fmt.Errorf("missing create/delete permission. Open atmobomb and sign in again")
 	}
 	if d.AccessToken == "" || d.SessionID == "" || d.DPoPPrivateKeyMultibase == "" {
-		return fmt.Errorf("incomplete OAuth session. Run atmobomb login")
+		return fmt.Errorf("incomplete OAuth session. Open atmobomb and sign in")
 	}
 	return nil
 }
@@ -74,13 +73,13 @@ func currentLogin() (loginData, error) {
 	var l loginData
 	raw, err := keyring.Get(keyringService, keyringAccount)
 	if errors.Is(err, keyring.ErrNotFound) {
-		return l, fmt.Errorf("no saved session. Run atmobomb login or use --dry-run")
+		return l, fmt.Errorf("no saved session. Open atmobomb and sign in or use --dry-run")
 	}
 	if err != nil {
 		return l, fmt.Errorf("cannot read system keyring: %w", err)
 	}
 	if json.Unmarshal([]byte(raw), &l) != nil || l.Handle == "" || l.Session.AccountDID == "" {
-		return loginData{}, fmt.Errorf("invalid session. Run atmobomb login")
+		return loginData{}, fmt.Errorf("invalid session. Open atmobomb and sign in")
 	}
 	return l, nil
 }
@@ -107,76 +106,47 @@ func (l *loginData) resume(ctx context.Context) (*oauth.ClientSession, error) {
 	return session, nil
 }
 
-func authCommands(o *options) []*cobra.Command {
-	login := &cobra.Command{Use: "login [handle]", Short: "Authorize creating and undoing blocks in your browser", Args: cobra.MaximumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			p, err := config(o.path)
-			if err != nil {
-				return err
-			}
-			handle := o.handle(p)
-			if len(args) > 0 {
-				handle = args[0]
-			}
-			handle = strings.TrimPrefix(handle, "@")
-			if handle == "" {
-				return fmt.Errorf("use atmobomb login HANDLE or set handle in atmobomb.toml")
-			}
-			ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Minute)
-			defer cancel()
-			s, err := account(ctx, handle)
-			if err != nil {
-				return err
-			}
-			ln, err := net.Listen("tcp4", "127.0.0.1:0")
-			if err != nil {
-				return err
-			}
-			defer ln.Close()
-			app := oauthApp(ln.Addr().String())
-			link, err := app.StartAuthFlow(ctx, s.did)
-			if err != nil {
-				return fmt.Errorf("cannot start Bluesky login: %w", err)
-			}
-			cmd.Printf("Authorize @%s in your browser. Waiting for up to five minutes…\n", clean(handle))
-			if err := launchBrowser(link); err != nil {
-				cmd.Printf("Open this login URL in your browser:\n%s\n", clean(link))
-			}
-			if err := awaitLogin(ctx, ln, app, s, handle); err != nil {
-				return err
-			}
-			cmd.Printf("Signed in as @%s.\n", clean(handle))
-			return nil
-		}}
-	who := &cobra.Command{Use: "whoami", Short: "Show the account saved in the system keyring", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		l, err := currentLogin()
-		if err != nil {
-			return err
-		}
-		cmd.Printf("@%s  %s\n", clean(l.Handle), clean(string(l.Session.AccountDID)))
-		return nil
-	}}
-	logout := &cobra.Command{Use: "logout", Short: "Revoke the current session and remove it from the system keyring", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		l, err := currentLogin()
-		if err != nil {
-			return err
-		}
-		ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
-		defer cancel()
-		sess, err := l.resume(ctx)
-		if err == nil {
-			err = sess.RevokeSession(ctx)
-		}
-		if delErr := keyring.Delete(keyringService, keyringAccount); delErr != nil {
-			return fmt.Errorf("cannot remove local session: %w", delErr)
-		}
-		if err != nil {
-			return fmt.Errorf("signed out locally. Could not confirm revocation on Bluesky")
-		}
-		cmd.Println("Signed out.")
-		return nil
-	}}
-	return []*cobra.Command{login, who, logout}
+func signInWithBrowser(ctx context.Context, handle string) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	s, err := account(ctx, handle)
+	if err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+	app := oauthApp(ln.Addr().String())
+	link, err := app.StartAuthFlow(ctx, s.did)
+	if err != nil {
+		return fmt.Errorf("cannot start Bluesky login: %w", err)
+	}
+	if err := launchBrowser(link); err != nil {
+		return fmt.Errorf("cannot open browser: %w", err)
+	}
+	return awaitLogin(ctx, ln, app, s, handle)
+}
+
+func signOut(ctx context.Context) error {
+	l, err := currentLogin()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	sess, err := l.resume(ctx)
+	if err == nil {
+		err = sess.RevokeSession(ctx)
+	}
+	if delErr := keyring.Delete(keyringService, keyringAccount); delErr != nil {
+		return fmt.Errorf("cannot remove local session: %w", delErr)
+	}
+	if err != nil {
+		return fmt.Errorf("signed out locally. Could not confirm revocation on Bluesky")
+	}
+	return nil
 }
 
 func awaitLogin(ctx context.Context, ln net.Listener, app *oauth.ClientApp, s sky, handle string) error {
@@ -198,7 +168,7 @@ func awaitLogin(ctx context.Context, ln net.Listener, app *oauth.ClientApp, s sk
 		}
 		d, err := app.ProcessCallback(ctx, params)
 		if err != nil {
-			err = fmt.Errorf("Bluesky login cancelled or rejected. Run atmobomb login to retry")
+			err = fmt.Errorf("Bluesky login cancelled or rejected. Open atmobomb and sign in to retry")
 		} else {
 			l := loginData{Handle: handle, Session: *d}
 			if err = l.check(s); err == nil {

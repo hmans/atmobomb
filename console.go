@@ -100,6 +100,9 @@ func (m review) roster(w int) []string {
 	if len(m.list[m.pos].items[m.item].Pictures) > 0 {
 		nav += "  i zoom"
 	}
+	if !m.detail && m.filter == nil {
+		nav += "  esc menu"
+	}
 	if w >= ansi.StringWidth(nav)+8 {
 		nav += "  s safe"
 	}

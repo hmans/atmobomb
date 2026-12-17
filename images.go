@@ -180,9 +180,11 @@ type imageLoader struct {
 	unique      map[string]picture
 }
 
+const pictureSchema = `CREATE TABLE IF NOT EXISTS pictures(hash BLOB PRIMARY KEY,data BLOB NOT NULL,created INTEGER NOT NULL);
+ DELETE FROM pictures WHERE created<unixepoch()-604800;`
+
 func (p policy) newImageLoader(ctx context.Context, db, library *sql.DB, feed *scanFeed) (*imageLoader, error) {
-	_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS pictures(hash BLOB PRIMARY KEY,data BLOB NOT NULL,created INTEGER NOT NULL);
- DELETE FROM pictures WHERE created<unixepoch()-604800;`)
+	_, err := db.ExecContext(ctx, pictureSchema)
 	if err != nil {
 		return nil, err
 	}

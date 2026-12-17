@@ -124,12 +124,12 @@ func (s sky) writer(ctx context.Context, login *loginData, method syntax.NSID) (
 	}
 	session, err := login.resume(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("cannot resume OAuth session. Run atmobomb login")
+		return nil, fmt.Errorf("cannot resume OAuth session. Open atmobomb and sign in")
 	}
 	return func(req *http.Request) (*http.Response, error) {
 		res, err := session.DoWithAuth(client, req, method)
 		if err != nil && strings.Contains(err.Error(), "refresh OAuth tokens") {
-			return nil, fmt.Errorf("OAuth refresh failed. Run atmobomb login")
+			return nil, fmt.Errorf("OAuth refresh failed. Open atmobomb and sign in")
 		}
 		return res, err
 	}, nil
@@ -191,7 +191,7 @@ func (s sky) block(ctx context.Context, db *sql.DB, login loginData, ids []strin
 		progress.update(apply, n, total, fmt.Sprintf("%d confirmed", n))
 		writes = writes[len(batch):]
 		if login.saveErr != nil {
-			return n, fmt.Errorf("session update failed. Run atmobomb login: %w", login.saveErr)
+			return n, fmt.Errorf("session update failed. Open atmobomb and sign in: %w", login.saveErr)
 		}
 		if result.Commit.CID == "" && len(writes) > 0 {
 			return n, fmt.Errorf("missing next commit")

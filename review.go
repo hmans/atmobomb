@@ -189,6 +189,9 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if len(m.list) == 0 && !m.showMemes {
+			if key == "esc" {
+				return m, tea.Quit
+			}
 			return m, nil
 		}
 		if key == "o" {
@@ -255,6 +258,9 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "space", " ":
 			m.toggle(m.pos)
 		case "enter", "esc":
+			if key == "esc" && !m.detail {
+				return m, tea.Quit
+			}
 			m.detail = key == "enter" && !m.detail
 			m.scroll = 0
 		}

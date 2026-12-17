@@ -39,7 +39,7 @@ func fit(s string, w int) string {
 	return s + strings.Repeat(" ", max(0, w-ansi.StringWidth(s)))
 }
 
-func (m review) width() int { return max(1, min(160, m.w-4)) }
+func (m review) width() int { return max(1, m.w-4) }
 
 func (m review) tooSmall() bool { return m.w < 32 || m.h < 10 }
 

@@ -71,16 +71,16 @@ type options struct {
 func newCommand() *cobra.Command {
 	var o options
 	cmd := &cobra.Command{
-		Use:          "atmobomb [flags] <Bluesky post URL>",
+		Use:          "atmobomb [flags] [Bluesky post URL]",
 		Short:        "Review direct replies to a Bluesky post and block selected accounts",
-		Long:         "Review direct replies to the linked post. Live by default. Run atmobomb login first. Confirmed blocks are public. Use --dry-run to simulate. OpenRouter can incur charges even in a dry run. Use --local to skip OpenRouter.",
+		Long:         "Review direct replies to the linked post. Live by default. Start without a URL to sign in and open the menu. Confirmed blocks are public. Use --dry-run to simulate. OpenRouter can incur charges even in a dry run. Use --local to skip OpenRouter.",
 		Example:      "  atmobomb --demo\n  atmobomb --dry-run https://bsky.app/profile/bsky.app/post/3n4sxk6gikc2n --local",
 		SilenceUsage: true, SilenceErrors: true,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if o.demo {
 				return cobra.NoArgs(cmd, args)
 			}
-			return cobra.ExactArgs(1)(cmd, args)
+			return cobra.MaximumNArgs(1)(cmd, args)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var url string
@@ -106,42 +106,12 @@ func newCommand() *cobra.Command {
 	cmd.PersistentFlags().StringVar(&o.path, "config", "", "read TOML settings from this file (default ./atmobomb.toml)")
 	cmd.PersistentFlags().StringVar(&o.account, "account", "", "override the configured Bluesky handle")
 	cmd.MarkFlagsMutuallyExclusive("demo", "cached")
-	cmd.AddCommand(authCommands(&o)...)
-	cmd.AddCommand(safeCommand(&o), syncCommand(&o), historyCommand(&o, false), historyCommand(&o, true))
-	return cmd
-}
-
-func syncCommand(o *options) *cobra.Command {
-	return &cobra.Command{
-		Use: "sync", Short: "Refresh all follows and blocks from Bluesky", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			p, err := config(o.path)
-			if err != nil {
-				return err
-			}
-			handle := o.handle(p)
-			if handle == "" {
-				return fmt.Errorf("set handle in atmobomb.toml or pass --account")
-			}
-			ctx := cmd.Context()
-			s, err := account(ctx, handle)
-			if err != nil {
-				return err
-			}
-			db, err := openMirror()
-			if err != nil {
-				return err
-			}
-			defer db.Close()
-			cmd.Println("Reading follows and blocks…")
-			g, err := s.snapshot(ctx, db, forceSync, nil)
-			if err != nil {
-				return err
-			}
-			cmd.Printf("Synced %d follows and %d blocks.\n", len(g.following), len(g.blocked))
-			return nil
-		},
+	cmd.CompletionOptions.DisableDefaultCmd = true
+	for _, name := range []string{"all", "images", "graphics"} {
+		_ = cmd.Flags().MarkHidden(name)
 	}
+	_ = cmd.PersistentFlags().MarkHidden("account")
+	return cmd
 }
 
 func (o options) handle(p policy) string {
@@ -167,6 +137,35 @@ func (o options) run(parent context.Context, link string) error {
 	if o.images != nil {
 		p.Images.Enabled = *o.images
 	}
+	m := newDesk(parent, o, p)
+	if link != "" {
+		if err := o.runThread(parent, p, link, m); err != nil {
+			return err
+		}
+		if m.quit {
+			return nil
+		}
+	}
+	for {
+		m.start = false
+		m.started = time.Now()
+		if _, err := tea.NewProgram(m).Run(); err != nil {
+			return err
+		}
+		if !m.start {
+			return nil
+		}
+		if err := m.o.runThread(parent, m.p, m.link, m); err != nil {
+			m.notice = err.Error()
+		}
+		if m.quit {
+			return nil
+		}
+	}
+}
+
+func (o options) runThread(parent context.Context, p policy, link string, menu *desk) error {
+	var err error
 	handle := o.handle(p)
 	mode := o.mode()
 	var loginDID string
@@ -182,6 +181,10 @@ func (o options) run(parent context.Context, link string) error {
 			return err
 		}
 		loginDID = string(l.Session.AccountDID)
+		if menu.did != loginDID {
+			menu.identity()
+			return fmt.Errorf("login changed, review the account before continuing")
+		}
 		if handle == "" {
 			handle = l.Handle
 		}
@@ -232,14 +235,20 @@ func (o options) run(parent context.Context, link string) error {
 	if app.err != nil {
 		return app.err
 	}
-	fmt.Println(app.summary)
+
+	if app.phase == complete || app.phase == writing {
+		menu.home()
+	}
+	if app.phase != reviewing {
+		menu.notice = app.summary
+	}
 	if !o.demo {
 		b := app.meter.read()
-		fmt.Printf("OpenRouter %s incl. %s reserved · %d cached · %d unscored\n", usd(b.Run), usd(b.Held), b.Hits, b.Manual)
-		if b.Stop != "" {
-			fmt.Println(b.Stop)
+		if b.Run > 0 || b.Stop != "" {
+			menu.notice = strings.TrimSpace(menu.notice + "  OpenRouter " + usd(b.Run) + " " + b.Stop)
 		}
 	}
+	menu.quit = app.quit
 	return nil
 }
 

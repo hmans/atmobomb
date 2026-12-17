@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -12,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"github.com/spf13/cobra"
 )
 
 const blockCollection = "app.bsky.graph.block"
@@ -46,81 +44,6 @@ func liveEntries(ctx context.Context, db *sql.DB, did string, id int64, undo boo
 		entries = append(entries, e)
 	}
 	return entries, rows.Err()
-}
-
-func liveCommand(cmd *cobra.Command, o *options, undo bool, id int64) error {
-	ctx := cmd.Context()
-	login, err := currentLogin()
-	if err != nil {
-		return err
-	}
-	did := string(login.Session.AccountDID)
-	db, err := openMirror()
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	entries, err := liveEntries(ctx, db, did, id, undo)
-	if err != nil {
-		return err
-	}
-	if len(entries) == 0 {
-		if undo || id != 0 {
-			return fmt.Errorf("no matching live blocks for @%s", clean(login.Handle))
-		}
-		cmd.Println("No live blocks yet.")
-		return nil
-	}
-	if !undo {
-		for len(entries) > 0 {
-			first := entries[0]
-			n, active := 0, 0
-			for n < len(entries) && entries[n].run == first.run {
-				if entries[n].status == "active" {
-					active++
-				}
-				n++
-			}
-			cmd.Printf("LIVE #%d  %s  @%s  %d created · %d eligible for undo  %s\n", first.run, clean(first.created), clean(login.Handle), n, active, clean(first.thread))
-			if id != 0 {
-				for _, e := range entries[:n] {
-					cmd.Printf("  %-12s  %s  %s\n", clean(e.status), clean(e.subject), clean(e.reason))
-				}
-			}
-			entries = entries[n:]
-		}
-		return nil
-	}
-	p, err := config(o.path)
-	if err != nil {
-		return err
-	}
-	handle := o.handle(p)
-	if handle == "" {
-		handle = login.Handle
-	}
-	s, err := account(ctx, handle)
-	if err != nil {
-		return err
-	}
-	if err = login.check(s); err != nil {
-		return err
-	}
-	first := entries[0]
-	cmd.Printf("LIVE #%d · @%s · %s\n%s\n", first.run, clean(strings.TrimPrefix(handle, "@")), clean(first.created), clean(first.thread))
-	cmd.Printf("Remove up to %d matching blocks on Bluesky? [y/N] ", len(entries))
-	input, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-	answer := strings.ToLower(strings.TrimSpace(input))
-	if err != nil || (answer != "y" && answer != "yes") {
-		cmd.Println("Cancelled.")
-		return nil
-	}
-	removed, skipped, err := s.undoBlocks(ctx, db, login, entries)
-	cmd.Printf("%d removed · %d skipped\n", removed, skipped)
-	if err != nil {
-		return fmt.Errorf("undo stopped for run #%d. Check atmobomb history %d: %w", first.run, first.run, err)
-	}
-	return nil
 }
 
 func blockKey(did, uri string) (string, bool) {

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -138,12 +137,12 @@ func TestUndoRejectsInvalidReceipts(t *testing.T) {
 	}
 	l := testLogin(t)
 	l.Session.Scopes = []string{"atproto", "repo:app.bsky.graph.block?action=create"}
-	if err := l.check(s); err == nil || !strings.Contains(err.Error(), "login") {
+	if err := l.check(s); err == nil || !strings.Contains(err.Error(), "sign in") {
 		t.Fatal("old session accepted")
 	}
 }
 
-func TestLiveUndoCommandCancel(t *testing.T) {
+func TestLiveUndoMenuCancel(t *testing.T) {
 	mockKeyring(t)
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
@@ -177,19 +176,22 @@ func TestLiveUndoCommandCancel(t *testing.T) {
 		t.Fatal("unexpected request", r.URL)
 		return nil
 	})
-	for _, test := range []struct{ name, want string }{{"history", "did:friend"}, {"undo", "Cancelled."}} {
-		cmd := newCommand()
-		var out bytes.Buffer
-		cmd.SetOut(&out)
-		cmd.SetIn(strings.NewReader("\n"))
-		cmd.SetArgs([]string{test.name, "1", "--account", "me.test"})
-		if err := cmd.Execute(); err != nil || !strings.Contains(out.String(), test.want) {
-			t.Fatal(err, out.String())
-		}
+	m := newDesk(t.Context(), options{account: "me.test"}, policy{})
+	m.Update(m.load(history)())
+	m.key("enter", "")
+	if len(m.page().rows) != 1 || m.page().rows[0].label != "did:friend" {
+		t.Fatal(m.page(), m.notice)
+	}
+	m.key("u", "")
+	if m.confirm == nil {
+		t.Fatal("no confirmation")
+	}
+	if cmd := m.key("enter", ""); cmd != nil || m.confirm != nil {
+		t.Fatal("unexpected undo")
 	}
 }
 
-func TestLocalHistoryFlags(t *testing.T) {
+func TestLocalHistoryMenu(t *testing.T) {
 	mockKeyring(t)
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
@@ -204,13 +206,14 @@ func TestLocalHistoryFlags(t *testing.T) {
 	if _, err := saveSimulation(db, "did:me", "@me.test", "thread", &simulation{targets: []simulationTarget{{DID: "did:test"}}, ready: 1}); err != nil {
 		t.Fatal(err)
 	}
-	for _, test := range []struct{ name, want string }{{"history", "DRY RUN"}, {"undo", "marked undone"}, {"history", "UNDONE"}} {
-		cmd := newCommand()
-		var out bytes.Buffer
-		cmd.SetOut(&out)
-		cmd.SetArgs([]string{test.name, "1", "--dry-run", "--account", "me.test"})
-		if err := cmd.Execute(); err != nil || !strings.Contains(out.String(), test.want) {
-			t.Fatal(err, out.String())
-		}
+	m := newDesk(t.Context(), options{account: "me.test", dryRun: true}, policy{})
+	m.Update(m.load(history)())
+	if !strings.Contains(m.View().Content, "DRY RUN") {
+		t.Fatal(m.notice)
+	}
+	m.key("u", "")
+	m.Update(m.key("y", "")())
+	if !strings.Contains(m.View().Content, "UNDONE") {
+		t.Fatal(m.notice)
 	}
 }

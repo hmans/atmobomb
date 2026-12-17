@@ -93,6 +93,7 @@ const (
 )
 
 type application struct {
+	quit          bool
 	refreshResult *scanned
 	refreshDone   chan struct{}
 	pulsePending  bool
@@ -136,7 +137,7 @@ func (a *application) scan() scanned {
 		return scanned{err: err}
 	}
 	if a.mode == modeLive && s.did != a.loginDID {
-		return scanned{err: fmt.Errorf("account mismatch. Run atmobomb login for %s", clean(a.owner))}
+		return scanned{err: fmt.Errorf("account mismatch. Open atmobomb and sign in for %s", clean(a.owner))}
 	}
 	log(connect, 0, 0, "Connected")
 	g, err := s.snapshot(ctx, a.db, forReview, log)
@@ -309,6 +310,12 @@ func (a *application) demo(elapsed time.Duration) {
 var shock = harmonica.NewSpring(harmonica.FPS(30), 12, 0.51)
 
 func (a *application) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if k, ok := msg.(tea.KeyPressMsg); ok {
+		if k.String() == "ctrl+c" && a.phase != writing {
+			msg = tea.KeyPressMsg{Code: tea.KeyEsc}
+		}
+		a.quit = k.String() == "q" && !(a.phase == reviewing && (a.search.typing || a.search.busy))
+	}
 	if profile, ok := msg.(tea.ColorProfileMsg); ok {
 		a.mono = profile.Profile <= colorprofile.ASCII
 		if a.pictureView {
@@ -419,7 +426,7 @@ func (a *application) updateCountdown(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
 	case tea.KeyPressMsg:
 		switch v.String() {
-		case "ctrl+c", "q":
+		case "q":
 			exit = tea.Quit
 		case "esc":
 		default:
@@ -480,7 +487,7 @@ func (a *application) finishWrite(v written) (tea.Model, tea.Cmd) {
 		return a, tea.Quit
 	}
 	if v.runID > 0 {
-		a.summary += fmt.Sprintf(" · undo with atmobomb undo %d", v.runID)
+		a.summary += fmt.Sprintf(" · Block history #%d", v.runID)
 	}
 	return a.finale()
 }

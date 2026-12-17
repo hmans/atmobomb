@@ -18,19 +18,28 @@ type savedPost struct {
 	Parent         string
 }
 
-func readSnapshot(ctx context.Context, db *sql.DB, uri string) (thread, error) {
-	var t thread
+func prepareSnapshots(ctx context.Context, db *sql.DB) error {
 	_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS snapshots(
  uri TEXT PRIMARY KEY, synced INTEGER NOT NULL, gaps INTEGER NOT NULL, posts BLOB NOT NULL)`)
 	if err != nil {
-		return t, err
+		return err
 	}
 	_, err = db.ExecContext(ctx, "DELETE FROM snapshots WHERE synced<?", time.Now().Add(-retainFor).Unix())
-	if err != nil {
+	return err
+}
+
+func readSnapshot(ctx context.Context, db *sql.DB, uri string) (thread, error) {
+	var t thread
+	if err := prepareSnapshots(ctx, db); err != nil {
 		return t, err
 	}
+	return storedSnapshot(ctx, db, uri)
+}
+
+func storedSnapshot(ctx context.Context, db *sql.DB, uri string) (thread, error) {
+	var t thread
 	var raw []byte
-	err = db.QueryRowContext(ctx, "SELECT synced,gaps,posts FROM snapshots WHERE uri=?", uri).Scan(&t.Synced, &t.Gaps, &raw)
+	err := db.QueryRowContext(ctx, "SELECT synced,gaps,posts FROM snapshots WHERE uri=?", uri).Scan(&t.Synced, &t.Gaps, &raw)
 	if err == sql.ErrNoRows {
 		return thread{}, nil
 	}

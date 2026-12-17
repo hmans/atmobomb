@@ -1,7 +1,7 @@
 package main
 
 import (
-	"bytes"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -9,7 +9,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/spf13/cobra"
 )
 
 func dryFixture(t *testing.T) *application {
@@ -69,15 +68,13 @@ func TestDryRunPreflightAndHistory(t *testing.T) {
 	if a.phase != complete || p.id == 0 || !strings.Contains(a.View().Content, "Simulation complete") {
 		t.Fatal(a.View().Content)
 	}
-	var buf bytes.Buffer
-	cmd := &cobra.Command{}
-	cmd.SetOut(&buf)
-	if err := printHistory(cmd, a.db, a.owner, p.id); err != nil {
+	runs, err := receipts(t.Context(), a.db, modeDry, a.owner, "")
+	if err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range []string{"DRY RUN", "1 simulated · 3 skipped", "did:other", "No match", "Already blocked", "Following", "Safe / self"} {
-		if !strings.Contains(buf.String(), s) {
-			t.Fatal(s, buf.String())
+		if !strings.Contains(fmt.Sprint(runs), s) {
+			t.Fatal(s, fmt.Sprint(runs))
 		}
 	}
 	if _, err := undoSimulation(a.db, "@stranger", p.id); err == nil {
@@ -87,9 +84,9 @@ func TestDryRunPreflightAndHistory(t *testing.T) {
 	if a.phase != reviewing || len(a.selected) != 4 {
 		t.Fatal("selection lost")
 	}
-	buf.Reset()
-	if err := printHistory(cmd, a.db, a.owner, 0); err != nil || !strings.Contains(buf.String(), "UNDONE") {
-		t.Fatal(err, buf.String())
+	runs, err = receipts(t.Context(), a.db, modeDry, a.owner, "")
+	if err != nil || !strings.Contains(fmt.Sprint(runs), "UNDONE") {
+		t.Fatal(err, runs)
 	}
 	if _, err := undoSimulation(a.db, a.owner, 0); err == nil {
 		t.Fatal("undid twice")

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"net/http"
 	"strings"
 	"testing"
@@ -42,7 +41,7 @@ func TestSafeAccount(t *testing.T) {
 	}
 }
 
-func TestSafeCommand(t *testing.T) {
+func TestSafeMenu(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", home)
@@ -61,22 +60,21 @@ func TestSafeCommand(t *testing.T) {
 	if _, err := db.Exec("INSERT INTO safe_accounts VALUES('did:me','did:target','old.test'),('did:other','did:target','other.test')"); err != nil {
 		t.Fatal(err)
 	}
-	run := func(args ...string) string {
-		cmd := newCommand()
-		var buf bytes.Buffer
-		cmd.SetOut(&buf)
-		cmd.SetArgs(append([]string{"safe", "--account", "me.test"}, args...))
-		if err := cmd.Execute(); err != nil {
-			t.Fatal(err)
-		}
-		return buf.String()
+	m := newDesk(t.Context(), options{dryRun: true, account: "me.test"}, policy{})
+	m.Update(m.load(safety)())
+	if len(m.page().rows) != 1 || m.page().rows[0].label != "@old.test" {
+		t.Fatal(m.page(), m.notice)
 	}
-	if got := run(); got != "@old.test  did:target\n" {
-		t.Fatal(got)
+	m.key("enter", "")
+	m.key("esc", "")
+	if len(m.page().rows) != 1 {
+		t.Fatal("cancel failed")
 	}
-	run("remove", "did:target")
-	if got := run(); got != "" {
-		t.Fatal(got)
+	m.key("enter", "")
+	m.key("y", "y")
+	m.Update(m.load(safety)())
+	if len(m.page().rows) != 0 {
+		t.Fatal(m.page())
 	}
 	other := map[string]bool{}
 	if err := protectSafe(t.Context(), db, "did:other", other); err != nil || !other["did:target"] {

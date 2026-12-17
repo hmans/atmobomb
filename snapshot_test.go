@@ -39,7 +39,7 @@ func TestCommandFlags(t *testing.T) {
 	if images || !local || cmd.Flags().Arg(0) != "example" {
 		t.Fatal("flags after URL")
 	}
-	for _, args := range [][]string{{"--demo", "--cached"}, {"--live", "example"}, {"history", "--live"}, {"undo", "--live"}, {}} {
+	for _, args := range [][]string{{"--demo", "--cached"}, {"--live", "example"}, {"history", "--live"}, {"undo", "--live"}} {
 		cmd = newCommand()
 		cmd.SetArgs(args)
 		if err := cmd.Execute(); err == nil {
@@ -71,7 +71,7 @@ func TestBlockModes(t *testing.T) {
 		cmd := newCommand()
 		cmd.SetArgs(append([]string{"--account", "test.example", "--graphics", "invalid"}, args...))
 		err := cmd.Execute()
-		want := "atmobomb login"
+		want := "sign in"
 		if strings.Contains(strings.Join(args, " "), "--dry-run") || args[0] == "--cached" {
 			want = "--graphics"
 		}

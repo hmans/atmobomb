@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"net"
@@ -84,12 +83,9 @@ func TestOAuthCallback(t *testing.T) {
 	if err != nil || l.check(s) != nil {
 		t.Fatal("missing session", err)
 	}
-	cmd := newCommand()
-	var buf bytes.Buffer
-	cmd.SetOut(&buf)
-	cmd.SetArgs([]string{"whoami"})
-	if err := cmd.Execute(); err != nil || strings.TrimSpace(buf.String()) != "@me.test  did:plc:abc123" {
-		t.Fatal("whoami")
+	m := newDesk(t.Context(), options{account: "me.test"}, policy{})
+	if m.handle != "me.test" || m.did != "did:plc:abc123" {
+		t.Fatal("login not shown")
 	}
 	if l.check(sky{"https://other.test/xrpc/", s.did}) == nil {
 		t.Fatal("wrong server")
@@ -98,9 +94,7 @@ func TestOAuthCallback(t *testing.T) {
 	if l.check(s) == nil {
 		t.Fatal("missing block scope")
 	}
-	cmd = newCommand()
-	cmd.SetArgs([]string{"logout"})
-	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "signed out locally") {
+	if err := signOut(t.Context()); err == nil || !strings.Contains(err.Error(), "signed out locally") {
 		t.Fatal("expected local logout without revocation endpoint", err)
 	}
 	if _, err := currentLogin(); err == nil {
