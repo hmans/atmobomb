@@ -197,6 +197,12 @@ func (m review) accountRows(height, w int) []string {
 	var rows []string
 	for i := start; i < min(len(m.list), start+height); i++ {
 		row := m.list[i]
+		var matchScore *badMatch
+		if !row.suggested() && !row.safe && m.filter == nil {
+			for _, e := range row.items {
+				matchScore = strongestBad(e.Pictures, matchScore)
+			}
+		}
 		if m.filter != nil {
 			match := m.filter.row
 			evidence := row.items[match.hits[i].item]
@@ -204,7 +210,11 @@ func (m review) accountRows(height, w int) []string {
 			switch match.section {
 			case ruleSection:
 				row.reason += fmt.Sprintf(" %.0f%%", 100*evidence.Scores[match.key])
-			case repeatedSection:
+			case repeatedSection, themeSection:
+				if strings.TrimSpace(evidence.Post.Record.Text) == "" && len(evidence.Pictures) > 0 {
+					row.reason = m.p.imageLabel(evidence.Pictures[0])
+					break
+				}
 				row.reason = "“" + strings.Join(strings.Fields(evidence.Post.Record.Text), " ") + "”"
 			}
 		}
@@ -231,6 +241,9 @@ func (m review) accountRows(height, w int) []string {
 		}
 		room := w - col - 13 - len(suffix)
 		reason := clean(row.reason)
+		if matchScore != nil && room >= 7 {
+			reason = matchScore.badge() + "  " + reason
+		}
 		if row.preferred {
 			if room >= 8 {
 				reason = ansi.Truncate(reason, room-4, "…") + " " + badRating

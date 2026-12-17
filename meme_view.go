@@ -170,12 +170,21 @@ func (m review) memeRows(w, count int) []string {
 	start := max(0, min(m.groupPos-count/2, len(m.memes)-count))
 	for i := start; i < start+count; i++ {
 		g := m.memes[i]
-		rating := muted.Render("  --  ")
+		rating := muted.Render("  --   ")
 		switch m.p.memeRule(g.pic).Action {
 		case "ignore":
-			rating = mint.Render(" GOOD ")
+			rating = mint.Render(" GOOD  ")
 		case "suggest":
-			rating = " " + badRating + "  "
+			rating = " " + badRating + "   "
+		default:
+			var best *badMatch
+			for _, ref := range g.members {
+				pics := m.list[ref.account].items[ref.reply].Pictures
+				best = strongestBad(pics[ref.index:ref.index+1], best)
+			}
+			if best != nil {
+				rating = fit(best.badge(), 7)
+			}
 		}
 		suffix := " saved"
 		if len(g.members) > 0 {
@@ -183,7 +192,11 @@ func (m review) memeRows(w, count int) []string {
 		} else if len(g.pic.Data) > 0 {
 			suffix = " hidden"
 		}
-		name := "  " + fit(clean(g.title), w-9-ansi.StringWidth(suffix))
+		if score, ok := m.search.scores[g.pic.Group]; ok && w >= 46 {
+			suffix = fmt.Sprintf(" %.2f", score) + suffix
+		}
+		title := clean(g.title)
+		name := "  " + fit(title, w-10-ansi.StringWidth(suffix))
 		if i == m.groupPos {
 			name = focus.Render("❯ " + name[2:])
 		}
@@ -204,6 +217,9 @@ func (m review) memePreview(row memeRow, w, h int) []string {
 		lines := []string{muted.Render("Saved · not in this thread")}
 		return append(lines, postExcerpt(row.pic.Meme.Description, w, h-1)...)
 	}
+	if b := pics[0].bad; b != nil {
+		label += fmt.Sprintf("  ·  BAD %d/100 · %s", b.score, b.title)
+	}
 	var lines []string
 	if h >= 3 {
 		lines = append(lines, mint.Bold(true).Render(label))
@@ -220,6 +236,9 @@ func (m review) memePanel(w int) []string {
 	h := m.h - len(rows) - 2
 	top := listPanelHeight(h, len(m.memes))
 	title := fmt.Sprintf("Memes  %d/%d", m.groupPos+1, len(m.memes))
+	if m.search.label != "" {
+		title += " · " + m.search.label
+	}
 	if m.h < 18 && m.memeStatus != "" {
 		title += "  ·  " + m.memeStatus
 	}
@@ -229,9 +248,29 @@ func (m review) memePanel(w int) []string {
 	if w >= 52 && len(row.members) > 0 {
 		keys = "↑↓ move  ←→ image  i zoom  enter post  tab report"
 	}
-	rate := "+ good   - bad   0 reset"
-	if w >= 60 {
-		rate = "+ good · ignore   - bad · preselect   0 reset"
+	var rate string
+	if m.search.typing || m.search.busy {
+		hint := "Enter search · Esc cancel"
+		if m.visual != nil && m.visual.key != "" && len(m.visual.entries) > 0 && w >= 42 {
+			hint = "Enter search via OpenRouter · Esc cancel"
+		}
+		if m.search.busy {
+			hint = "Searching…"
+		}
+		return append(rows, mint.Render("/ "+m.search.text+"▏"), hint)
+	}
+	if m.visual == nil || len(m.visual.entries) == 0 {
+		rate = "+ good  - bad  0 reset  / search"
+	} else if w >= 52 {
+		rate = "+ good   - bad   0 reset   / search   r similar"
+	} else {
+		rate = "+ good  - bad  0 reset  / r"
+	}
+	if m.search.label != "" {
+		keys = "↑↓ move   esc reset   tab report"
+		if len(row.members) > 0 && w >= 48 {
+			keys += "   enter post"
+		}
 	}
 	return append(rows, mint.Render(rate), keys)
 }

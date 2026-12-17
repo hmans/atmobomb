@@ -28,6 +28,8 @@ type imageClass struct {
 }
 
 type picture struct {
+	bad      *badMatch
+	vector   []float32
 	Group    string
 	Meme     memeLabel
 	Class    imageClass

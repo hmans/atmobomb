@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"unicode"
 
@@ -73,6 +74,16 @@ func (m review) screen(rows []string) tea.View {
 func ruleLine(w int) string { return muted.Render(strings.Repeat("─", w)) }
 
 var badRating = accent.Render("BAD")
+
+func (b badMatch) badge() string {
+	style := muted
+	if b.score >= 85 {
+		style = accent
+	} else if b.score >= 70 {
+		style = gold
+	}
+	return style.Render(fmt.Sprintf("BAD %d", b.score))
+}
 
 func (c candidate) indicator() string {
 	if c.safe {

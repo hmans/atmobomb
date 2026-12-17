@@ -20,7 +20,7 @@ func TestScanFrames(t *testing.T) {
 	for _, size := range [][2]int{{32, 7}, {50, 12}, {72, 15}, {80, 24}, {120, 40}} {
 		a.w, a.h = size[0], size[1]
 		view := a.View()
-		if !view.AltScreen || !strings.Contains(view.Content, "40%") {
+		if !view.AltScreen || !strings.Contains(view.Content, "50%") {
 			t.Fatal(view.Content)
 		}
 		lines := strings.Split(view.Content, "\n")

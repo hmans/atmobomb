@@ -10,6 +10,9 @@ import (
 )
 
 type review struct {
+	visual                        *visualIndex
+	search                        memeSearch
+	themeStatus                   string
 	excluded                      int
 	stats                         *threadReport
 	reportPos                     int
@@ -88,6 +91,9 @@ func (m review) ids() []string {
 
 func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch k := msg.(type) {
+	case visualResult:
+		m.search.busy = false
+		m.rankImages(k.text, k.vector, "")
 	case browserResult:
 		if k.err != nil {
 			m.flash("Could not open browser")
@@ -105,6 +111,10 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyPressMsg:
 		key := k.String()
+		if key != "ctrl+c" && (m.search.typing || m.search.busy) {
+			cmd := m.searchKey(k)
+			return m, cmd
+		}
 		if key == "ctrl+c" || key == "q" {
 			return m, tea.Quit
 		}
@@ -162,6 +172,7 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if key == "tab" && !m.pictureView {
 			if m.showMemes || len(m.memes) == 0 {
+				m.resetSearch()
 				m.openReport()
 				return m, nil
 			}
@@ -185,7 +196,27 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if k.Text == "+" || k.Text == "-" {
 				key = k.Text
 			}
-			m.memeKey(key)
+			switch key {
+			case "/":
+				m.search.typing = true
+				m.search.text = ""
+			case "r":
+				m.relatedImages()
+			case "esc":
+				if m.search.label != "" {
+					m.resetSearch()
+				} else {
+					m.memeKey(key)
+				}
+			default:
+				if key == "+" || key == "-" || key == "0" {
+					m.resetSearch()
+				}
+				m.memeKey(key)
+				if !m.showMemes {
+					m.resetSearch()
+				}
+			}
 			return m, nil
 		}
 		c := &m.list[m.pos]

@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	themeSection    = "Recurring themes"
 	ruleSection     = "Rule matches"
 	imageSection    = "Memes & images"
 	repeatedSection = "Repeated replies"
@@ -60,6 +61,9 @@ func buildReport(p policy, accounts []candidate) *threadReport {
 					row.hits = append(row.hits, reportHit{i, j})
 				}
 			}
+			if e.Theme != nil {
+				add(themeSection, e.Theme.id, e.Theme.name, nil)
+			}
 			for _, rule := range p.Rules {
 				if v, ok := e.Scores[rule.ID]; ok && v >= rule.Threshold {
 					add(ruleSection, rule.ID, rule.Name, nil)
@@ -89,7 +93,7 @@ func buildReport(p policy, accounts []candidate) *threadReport {
 		}
 		r.activity[bucket]++
 	}
-	for _, section := range []string{ruleSection, imageSection, repeatedSection} {
+	for _, section := range []string{ruleSection, themeSection, imageSection, repeatedSection} {
 		var rows []reportRow
 		for _, row := range groups {
 			if row.section == section && (section != repeatedSection || len(row.hits) > 1) {

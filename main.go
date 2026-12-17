@@ -44,6 +44,23 @@ func demoThread() thread {
 	return t
 }
 
+// Include a small, pre-labelled paraphrase group in the offline walkthrough.
+func demoReportThread() thread {
+	t := demoThread()
+	theme := &themeLabel{id: "water", name: "Water use in data centers"}
+	for i, text := range []string{"How much water did this use?", "What about the water needed to cool the servers?", "Those data centers consume so much water."} {
+		r := reply{Theme: theme, ParentHandle: t.Root.Author.Handle, Parent: t.Root.Record.Text, Scores: map[string]float64{"ai_hostility": .05}}
+		r.Post.Record.Text = text
+		r.Post.Record.CreatedAt = t.Replies[i+1].Post.Record.CreatedAt
+		r.Post.Author.Handle = []string{"river", "cloud", "rain"}[i] + ".example"
+		r.Post.Author.DID = "did:plc:" + r.Post.Author.Handle
+		r.Post.URI = fmt.Sprint(len(t.Replies))
+		t.Replies = append(t.Replies, r)
+	}
+	t.ThemeStatus = "Themes · offline sample"
+	return t
+}
+
 type options struct {
 	demo, live, local, all, still bool
 	cached                        bool

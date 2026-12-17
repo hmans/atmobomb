@@ -75,32 +75,12 @@ func identifyMemes(ctx context.Context, b *meter, key string, quote reservation,
 		props[id] = obj{"type": "object", "properties": obj{"name": obj{"type": "string"}, "description": obj{"type": "string"}}, "required": []string{"name", "description"}, "additionalProperties": false}
 		parts = append(parts, obj{"type": "text", "text": id}, obj{"type": "image_url", "image_url": obj{"url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(g.first().Data), "detail": "low"}})
 	}
-	schema := obj{"type": "object", "properties": props, "required": ids, "additionalProperties": false}
-	body := obj{"model": memeModel, "max_tokens": memeTokens, "temperature": 0,
-		"messages":        []obj{{"role": "user", "content": parts}},
-		"response_format": obj{"type": "json_schema", "json_schema": obj{"name": "templates", "strict": true, "schema": schema}},
-		"provider": obj{"only": []string{quote.provider}, "allow_fallbacks": false, "require_parameters": true,
-			"max_price": obj{"prompt": memeInputPrice / 1000.0, "completion": memeOutputPrice / 1000.0, "request": 0, "image": 0}}}
-	var res struct {
-		Usage   struct{ Cost json.Number }
-		Choices []struct{ Message struct{ Content string } }
-	}
-	b.mu.Lock()
-	ticket, err := b.reserveLocked(ctx, true, quote)
-	b.mu.Unlock()
+	content, err := structuredChat(ctx, b, key, quote, true, "templates", props, ids, []obj{{"role": "user", "content": parts}})
 	if err != nil {
 		return nil, err
-	}
-	err = request(ctx, memeEndpoint, key, body, &res)
-	billErr := b.settle(ticket, res.Usage.Cost)
-	if err != nil {
-		return nil, err
-	}
-	if billErr != nil {
-		return nil, billErr
 	}
 	var labels map[string]memeLabel
-	if len(res.Choices) != 1 || json.Unmarshal([]byte(res.Choices[0].Message.Content), &labels) != nil || len(labels) != len(ids) {
+	if json.Unmarshal([]byte(content), &labels) != nil || len(labels) != len(ids) {
 		return nil, fmt.Errorf("invalid meme response")
 	}
 	out := make([]memeLabel, len(ids))
@@ -114,4 +94,36 @@ func identifyMemes(ctx context.Context, b *meter, key string, quote reservation,
 		out[i] = l
 	}
 	return out, nil
+}
+
+func structuredChat(ctx context.Context, b *meter, key string, quote reservation, image bool, name string, props obj, ids []string, messages []obj) (string, error) {
+	schema := obj{"type": "object", "properties": props, "required": ids, "additionalProperties": false}
+	body := obj{"model": memeModel, "max_tokens": memeTokens, "temperature": 0,
+		"messages":        messages,
+		"response_format": obj{"type": "json_schema", "json_schema": obj{"name": name, "strict": true, "schema": schema}},
+		"provider": obj{"only": []string{quote.provider}, "allow_fallbacks": false, "require_parameters": true,
+			"max_price": obj{"prompt": memeInputPrice / 1000.0, "completion": memeOutputPrice / 1000.0, "request": 0, "image": 0}}}
+	var res struct {
+		Usage   struct{ Cost json.Number }
+		Choices []struct{ Message struct{ Content string } }
+	}
+	b.mu.Lock()
+	ticket, err := b.reserveLocked(ctx, image, quote)
+	b.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	err = request(ctx, memeEndpoint, key, body, &res)
+	billErr := b.settle(ticket, res.Usage.Cost)
+	if err != nil {
+		return "", err
+	}
+	if billErr != nil {
+		return "", billErr
+	}
+
+	if len(res.Choices) != 1 {
+		return "", fmt.Errorf("invalid chat response")
+	}
+	return res.Choices[0].Message.Content, nil
 }

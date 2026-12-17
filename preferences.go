@@ -92,6 +92,7 @@ func (m *review) setPreference(pic *picture, action string) {
 	if len(m.list) > 0 {
 		m.regroup()
 	}
+	m.scoreImages()
 	m.scroll = 0
 	m.feedback = ""
 	if m.mode == modeDemo {

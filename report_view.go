@@ -23,6 +23,9 @@ func (m review) reportPanel(w int) []string {
 		coverage = fmt.Sprintf("%d loaded · %d excluded · ", r.replies+m.excluded, m.excluded) + coverage
 	}
 	lines = append(lines, muted.Render(coverage))
+	if m.themeStatus != "" && height >= 10 {
+		lines = append(lines, muted.Render(m.themeStatus))
+	}
 	if height >= 10 && width >= 60 && r.dated > 0 {
 		timeline := r.timeline()
 		if width >= 76 && r.dated < r.replies {
@@ -60,6 +63,8 @@ func (m review) reportPanel(w int) []string {
 		switch section {
 		case ruleSection:
 			style = accent
+		case themeSection:
+			style = radium
 		case imageSection:
 			style = mint
 		}
@@ -80,6 +85,25 @@ func (m review) reportPanel(w int) []string {
 		h := min(7, max(4, room-len(chart)-1))
 		if len(row.preview) > 0 && len(row.preview[0].Data) > 0 {
 			preview = append([]string{ruleLine(width)}, m.pictureRows(row.preview, width, h)...)
+		} else if row.section == themeSection {
+			preview = []string{ruleLine(width)}
+			seen := map[string]bool{}
+			for _, hit := range row.hits {
+				c := r.accounts[hit.account]
+				e := c.items[hit.item]
+				text := clean(e.Post.Record.Text)
+				if strings.TrimSpace(text) == "" && len(e.Pictures) > 0 {
+					text = "Image · " + clean(m.p.imageLabel(e.Pictures[0]))
+				}
+				if seen[text] {
+					continue
+				}
+				seen[text] = true
+				preview = append(preview, gold.Render("@"+clean(c.handle))+"  "+text)
+				if len(preview) >= min(4, h+1) {
+					break
+				}
+			}
 		} else {
 			hit := row.hits[0]
 			c := r.accounts[hit.account]

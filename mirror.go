@@ -33,6 +33,10 @@ func openDatabase(path string) (*sql.DB, error) {
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`
  PRAGMA busy_timeout=5000;
+ CREATE TABLE IF NOT EXISTS visual_vectors(
+ model TEXT NOT NULL, dims INTEGER NOT NULL, digest TEXT NOT NULL,
+ template TEXT NOT NULL,title TEXT NOT NULL,vector BLOB NOT NULL,
+ PRIMARY KEY(model,dims,digest));
  CREATE TABLE IF NOT EXISTS meme_labels(
  digest TEXT PRIMARY KEY, fingerprint INTEGER NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS meme_preferences(

@@ -2,6 +2,9 @@
 handle = ""
 model = "liquid/d1.3"
 
+# Part of the run budget. Zero uses cached themes only.
+theme_budget_usd = 0.03
+
 [budget]
 max_per_run_usd = 0.25
 max_per_day_usd = 1.00
@@ -14,6 +17,8 @@ model = "liquid/d1.3"
 max_dimension = 768
 # Part of the run budget. Set to zero for local grouping only.
 meme_budget_usd = 0.05
+# Image vectors and search share this part of the run budget. Zero uses cached vectors.
+embedding_budget_usd = 0.02
 cache = true
 
 [images.similarity]

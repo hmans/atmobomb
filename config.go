@@ -21,6 +21,7 @@ type rule struct {
 }
 
 type imageOptions struct {
+	VectorBudget float64 `toml:"embedding_budget_usd"`
 	MemeBudget   float64 `toml:"meme_budget_usd"`
 	Enabled      bool
 	Model        string
@@ -37,6 +38,7 @@ type memeRule struct {
 }
 
 type policy struct {
+	ThemeBudget float64 `toml:"theme_budget_usd"`
 	Memes       []memeRule
 	preferences map[string]string
 	Budget      limits
@@ -71,8 +73,10 @@ func embeddedPolicy() (policy, error) {
 func parsePolicy(b []byte) (policy, error) {
 	var p policy
 	p.Budget = limits{Run: .25, Day: 1, Month: 5}
+	p.ThemeBudget = .03
 	p.Images.Enabled = true
 	p.Images.MemeBudget = .05
+	p.Images.VectorBudget = .02
 	p.Images.MaxDimension = 768
 	p.Images.Cache = true
 	p.Images.Similarity.Enabled = true
@@ -83,7 +87,7 @@ func parsePolicy(b []byte) (policy, error) {
 	if p.Images.Model == "" {
 		p.Images.Model = p.Model
 	}
-	for _, v := range []float64{p.Budget.Run, p.Budget.Day, p.Budget.Month, p.Images.MemeBudget} {
+	for _, v := range []float64{p.Budget.Run, p.Budget.Day, p.Budget.Month, p.ThemeBudget, p.Images.VectorBudget, p.Images.MemeBudget} {
 		if math.IsNaN(v) || v < 0 || v > 100000 {
 			return p, fmt.Errorf("invalid budget")
 		}

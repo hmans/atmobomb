@@ -50,7 +50,7 @@ func requestHeaders(ctx context.Context, endpoint, token string, body, out any, 
 		if err != nil {
 			return err
 		}
-		if endpoint != decisions && endpoint != memeEndpoint && res.StatusCode == 429 && retry < 3 {
+		if endpoint != decisions && endpoint != memeEndpoint && endpoint != embeddingEndpoint && res.StatusCode == 429 && retry < 3 {
 			res.Body.Close()
 			delay := time.Second << retry
 			if n, err := time.ParseDuration(res.Header.Get("Retry-After") + "s"); err == nil && n > delay {
@@ -214,6 +214,7 @@ type branch struct {
 }
 
 type reply struct {
+	Theme        *themeLabel
 	ParentURI    string
 	ParentHandle string
 	Post         post
@@ -225,15 +226,17 @@ type reply struct {
 }
 
 type thread struct {
-	feed       *scanFeed
-	MemeStatus string
-	Snapshot   bool
-	Synced     int64
-	Root       post
-	Replies    []reply
-	Gaps       int
-	Excluded   int
-	Cached     int
+	visual      *visualIndex
+	ThemeStatus string
+	feed        *scanFeed
+	MemeStatus  string
+	Snapshot    bool
+	Synced      int64
+	Root        post
+	Replies     []reply
+	Gaps        int
+	Excluded    int
+	Cached      int
 }
 
 func threadURI(ctx context.Context, link string) (string, error) {

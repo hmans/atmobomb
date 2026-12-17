@@ -112,6 +112,9 @@ func (m review) detailLines(w, height int) []string {
 			label += " · " + action
 		}
 		var info []string
+		if b := pic.bad; b != nil {
+			info = append(info, fmt.Sprintf("BAD score %d/100 · closest match: %s", b.score, b.title))
+		}
 		if len(r.Pictures) > 1 || action != "" {
 			info = append(info, m.p.imageLabel(pic))
 		}

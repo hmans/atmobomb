@@ -44,6 +44,15 @@ func quote(ctx context.Context, model string) (rate, error) {
 	if err := request(ctx, router+"models/"+model+"/endpoints", "", nil, &res); err != nil {
 		return rate{}, err
 	}
+	if model == embeddingModel {
+		var pinned []rate
+		for _, r := range res.Data.Endpoints {
+			if r.Provider == "openai" && r.Context == 8192 {
+				pinned = append(pinned, r)
+			}
+		}
+		res.Data.Endpoints = pinned
+	}
 	if len(res.Data.Endpoints) != 1 {
 		return rate{}, fmt.Errorf("need one unambiguous provider")
 	}

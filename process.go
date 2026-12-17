@@ -179,6 +179,18 @@ func (a *application) scan() tea.Msg {
 	err = a.p.analyze(ctx, db, a.meter, &t, a.key, log)
 	if err == nil {
 		a.p.Images.organize(ctx, a.db, a.meter, a.key, &t, groups, log)
+		a.p.findThemes(ctx, db, a.meter, &t, a.key, log)
+		if a.p.Images.Enabled && a.p.Images.Similarity.Enabled && ctx.Err() == nil {
+			t.visual = &visualIndex{ctx: ctx, db: a.db, meter: a.meter, key: a.key, remaining: int64(a.p.Images.VectorBudget * dollar)}
+			status := t.visual.index(groups, log)
+			if status != "" {
+				if t.MemeStatus != "" {
+					t.MemeStatus += " · "
+				}
+				t.MemeStatus += status
+			}
+			t.visual.linkThemes(&t, groups)
+		}
 		err = ctx.Err()
 	}
 	return scanned{s, t, err}
@@ -206,6 +218,8 @@ func (a *application) finishScan(result scanned) (tea.Model, tea.Cmd) {
 	}
 	a.server = result.s
 	a.root = result.t.Root
+	a.themeStatus = result.t.ThemeStatus
+	a.visual = result.t.visual
 	a.gaps = result.t.Gaps
 	a.excluded = result.t.Excluded
 	if result.t.Snapshot {
@@ -231,7 +245,13 @@ func (a *application) finishScan(result scanned) (tea.Model, tea.Cmd) {
 		a.err = err
 		return a, tea.Quit
 	}
+	if a.visual != nil {
+		for _, e := range a.visual.entries {
+			a.catalog = append(a.catalog, picture{Group: e.group, Meme: memeLabel{Description: e.title}})
+		}
+	}
 	a.indexMemes(result.t.MemeStatus)
+	a.scoreImages()
 	if len(a.list) == 0 && len(a.memes) == 0 && len(a.hidden) == 0 {
 		a.summary = fmt.Sprintf("No candidates. %d thread gaps.", a.gaps)
 		return a, tea.Quit
@@ -240,7 +260,7 @@ func (a *application) finishScan(result scanned) (tea.Model, tea.Cmd) {
 }
 
 func (a *application) demo(elapsed time.Duration) {
-	for i, d := range []string{"Connected", "12 cached", "3 cached", "5 found · 0 excluded"} {
+	for i, d := range []string{"Connected", "12 cached", "3 cached", "8 found · 0 excluded"} {
 		if elapsed >= time.Duration(i+1)*550*time.Millisecond {
 			a.progress.record(i, 0, 0, d)
 			a.progress.record(i+1, 0, 0, "")
@@ -248,7 +268,7 @@ func (a *application) demo(elapsed time.Duration) {
 	}
 	if !a.still && elapsed >= 1650*time.Millisecond {
 		a.demoFeed.Do(func() {
-			for _, r := range demoThread().Replies {
+			for _, r := range demoReportThread().Replies {
 				a.feed.text(r.Post.Record.Text, false)
 				for _, pic := range r.Pictures {
 					a.feed.text(pic.Meme.Name, true)
@@ -258,8 +278,8 @@ func (a *application) demo(elapsed time.Duration) {
 		})
 	}
 	if elapsed >= 2200*time.Millisecond {
-		n := min(5, int((elapsed-2200*time.Millisecond)/(325*time.Millisecond)))
-		a.progress.record(analyze, n, 5, fmt.Sprintf("%d / 5 replies", n))
+		n := min(8, int((elapsed-2200*time.Millisecond)/(200*time.Millisecond)))
+		a.progress.record(analyze, n, 8, fmt.Sprintf("%d / 8 replies", n))
 	}
 }
 
@@ -410,7 +430,7 @@ func (a *application) processKey(key string) (tea.Model, tea.Cmd) {
 		a.cancelling = true
 	case "enter", "space", " ":
 		if a.phase == scanning && a.mode == modeDemo {
-			return a.finishScan(scanned{t: demoThread()})
+			return a.finishScan(scanned{t: demoReportThread()})
 		}
 	}
 	return a, nil
@@ -433,7 +453,7 @@ func (a *application) animate(now time.Time) (tea.Model, tea.Cmd) {
 			elapsed := now.Sub(a.started)
 			a.demo(elapsed)
 			if elapsed >= 3950*time.Millisecond || a.still {
-				return a.finishScan(scanned{t: demoThread()})
+				return a.finishScan(scanned{t: demoReportThread()})
 			}
 		}
 	default:

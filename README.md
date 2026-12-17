@@ -27,10 +27,19 @@ even in a dry run. Use `atombomb safe` to list entries and
 Use **↑ ↓** to move and **Space** to select. **Enter** toggles details below
 the list. **PgUp/PgDn** scrolls them. **o** opens the post in your browser.
 **Tab** cycles through accounts, memes and the thread report.
-In the report, **Enter** filters by rule, image or repeated text.
+In the report, **Enter** filters by rule, theme, image or repeated text.
+Themes use cached OpenRouter embeddings and titles. They never select accounts.
+Set `theme_budget_usd = 0` above `[budget]` to use cached themes only.
+The default $0.03 per scan counts toward the existing limits.
 **Esc** clears the filter. **Ctrl+B** only acts on selected accounts in the filter.
 
-In Memes, **+** ignores a meme, **-** preselects matching
+In Memes, **/** searches by text and **r** ranks similar images. **Esc** resets.
+OpenRouter embeds images and search queries. SQLite caches both vectors.
+The default `[images]` setting `embedding_budget_usd = 0.02` counts toward
+the run limit. Zero uses cached vectors only. The BAD score (0–100)
+shows similarity to the closest BAD image. It never selects accounts.
+
+**+** ignores a meme, **-** preselects matching
 accounts and **0** resets the rating. Other rules still apply.
 
 Press **Ctrl+B** and confirm with **Enter**. **Esc** cancels the three-second
