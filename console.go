@@ -61,6 +61,16 @@ func (m review) rosterHeader(w, n int) []string {
 	return rows
 }
 
+func (m review) tabHint() string {
+	if m.filter != nil {
+		return "esc clear"
+	}
+	if len(m.memes) > 0 {
+		return "tab memes"
+	}
+	return "tab report"
+}
+
 func (m review) roster(w, n int) []string {
 	rows := m.rosterHeader(w, n)
 	rows = append(rows, m.reviewPanels(w, m.h-len(rows)-2)...)
@@ -72,8 +82,12 @@ func (m review) roster(w, n int) []string {
 	if m.mode != modeLive {
 		actions = "ctrl+b simulate"
 	}
-	if len(m.memes) > 0 {
-		actions += "  tab memes"
+	if m.filter != nil && w >= 65 {
+		actions += " shown"
+	}
+	actions += "  " + m.tabHint()
+	if m.filter != nil && w >= 80 {
+		actions += "  tab report"
 	}
 	if m.detail && len(m.list[m.pos].items) > 1 {
 		nav += "  ←→ replies"
@@ -87,7 +101,7 @@ func (m review) roster(w, n int) []string {
 	if m.mode != modeDemo && w >= 61 {
 		actions += "  o open"
 	}
-	if m.mode != modeDemo && m.meter != nil && w >= 70 {
+	if m.mode != modeDemo && m.meter != nil && w >= 70 && m.filter == nil {
 		actions += "  $ costs"
 	}
 	if w < 55 {
@@ -105,9 +119,7 @@ func (m review) roster(w, n int) []string {
 		if m.mode != modeLive {
 			actions = "ctrl+b test"
 		}
-		if len(m.memes) > 0 {
-			actions += "  tab memes"
-		}
+		actions += "  " + m.tabHint()
 		return append(rows, nav, actions+"  ?")
 	}
 	return append(rows, mint.Render(nav), actions+"  ? help  q quit")
@@ -141,7 +153,11 @@ func (m review) accountHeight(h int) int {
 
 func (m review) reviewPanels(w, h int) []string {
 	top := m.accountHeight(h)
-	rows := panel("Accounts", w, top, m.accountRows(top-2, w-4))
+	title := "Accounts"
+	if m.filter != nil {
+		title = fmt.Sprintf("Filtered · %d · %s", len(m.list), m.filter.row.label)
+	}
+	rows := panel(title, w, top, m.accountRows(top-2, w-4))
 	if !m.detail {
 		return rows
 	}
@@ -149,7 +165,7 @@ func (m review) reviewPanels(w, h int) []string {
 	lines := m.detailLines(w-4, height)
 	start := min(m.scroll, max(0, len(lines)-height))
 	end := min(len(lines), start+height)
-	title := "Details"
+	title = "Details"
 	if len(lines) > height {
 		title = fmt.Sprintf("Details  %d–%d/%d", start+1, end, len(lines))
 		if w >= 44 {
@@ -181,6 +197,17 @@ func (m review) accountRows(height, w int) []string {
 	var rows []string
 	for i := start; i < min(len(m.list), start+height); i++ {
 		row := m.list[i]
+		if m.filter != nil {
+			match := m.filter.row
+			evidence := row.items[match.hits[i].item]
+			row.reason, row.extra, row.preferred = match.label, 0, false
+			switch match.section {
+			case ruleSection:
+				row.reason += fmt.Sprintf(" %.0f%%", 100*evidence.Scores[match.key])
+			case repeatedSection:
+				row.reason = "“" + strings.Join(strings.Fields(evidence.Post.Record.Text), " ") + "”"
+			}
+		}
 		cursor, mark := " ", "[ ]"
 		if row.safe {
 			mark = "   "
@@ -231,11 +258,13 @@ func (m review) View() tea.View {
 		rows = m.budgetPanel()
 	case m.pictureView:
 		rows = m.photoPanel()
+	case m.stats != nil:
+		rows = m.reportPanel(w)
 	case m.showMemes:
 		rows = m.memePanel(w)
 	default:
 		if len(m.list) == 0 {
-			rows = m.footer([]string{m.heading(), "", "No accounts to review."}, "tab memes  q quit")
+			rows = m.footer([]string{m.heading(), "", "No accounts to review."}, m.tabHint()+"  q quit")
 		} else {
 			rows = m.roster(w, n)
 		}

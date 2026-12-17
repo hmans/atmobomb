@@ -167,6 +167,7 @@ func (a *application) scan() tea.Msg {
 	if t.Snapshot || t.Cached == len(t.Replies) && t.Cached > 0 {
 		detail = fmt.Sprintf("%d cached · %d excluded", t.Cached, len(t.Replies)-len(replies))
 	}
+	t.Excluded = len(t.Replies) - len(replies)
 	t.Replies = replies
 	t.feed = feed
 	if err = loader.finish(ctx, &t, log); err != nil {
@@ -206,6 +207,7 @@ func (a *application) finishScan(result scanned) (tea.Model, tea.Cmd) {
 	a.server = result.s
 	a.root = result.t.Root
 	a.gaps = result.t.Gaps
+	a.excluded = result.t.Excluded
 	if result.t.Snapshot {
 		a.savedAt = time.Unix(result.t.Synced, 0).Format("02 Jan 15:04")
 	}
@@ -222,12 +224,7 @@ func (a *application) finishScan(result scanned) (tea.Model, tea.Cmd) {
 		if a.all || c.label != "" {
 			a.list = append(a.list, c)
 		} else {
-			for _, r := range c.items {
-				if r.ignored != "" {
-					a.hidden = append(a.hidden, c)
-					break
-				}
-			}
+			a.hidden = append(a.hidden, c)
 		}
 	}
 	if err := a.loadCatalog(); err != nil {
@@ -235,7 +232,7 @@ func (a *application) finishScan(result scanned) (tea.Model, tea.Cmd) {
 		return a, tea.Quit
 	}
 	a.indexMemes(result.t.MemeStatus)
-	if len(a.list) == 0 && len(a.memes) == 0 {
+	if len(a.list) == 0 && len(a.memes) == 0 && len(a.hidden) == 0 {
 		a.summary = fmt.Sprintf("No candidates. %d thread gaps.", a.gaps)
 		return a, tea.Quit
 	}

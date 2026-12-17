@@ -196,8 +196,9 @@ type post struct {
 	URI    string
 	Author struct{ DID, Handle string }
 	Record struct {
-		Text  string
-		Embed struct {
+		Text      string
+		CreatedAt string
+		Embed     struct {
 			Type  string `json:"$type"`
 			Media struct {
 				Type string `json:"$type"`
@@ -231,6 +232,7 @@ type thread struct {
 	Root       post
 	Replies    []reply
 	Gaps       int
+	Excluded   int
 	Cached     int
 }
 

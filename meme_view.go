@@ -129,7 +129,7 @@ func (m *review) memeKey(key string) {
 	case "down", "j":
 		m.groupPos = min(len(m.memes)-1, m.groupPos+1)
 		m.member = 0
-	case "tab", "esc":
+	case "esc":
 		m.showMemes = false
 		m.feedback = ""
 	case "+":
@@ -225,9 +225,9 @@ func (m review) memePanel(w int) []string {
 	}
 	rows = append(rows, panel(title, w, top, m.memeRows(w-4, top-2))...)
 	rows = append(rows, panel("Preview", w, h-top, m.memePreview(row, w-4, h-top-2))...)
-	keys := "↑↓ move  tab accounts"
+	keys := "↑↓ move  tab report"
 	if w >= 52 && len(row.members) > 0 {
-		keys = "↑↓ move  ←→ image  i zoom  enter post  tab accounts"
+		keys = "↑↓ move  ←→ image  i zoom  enter post  tab report"
 	}
 	rate := "+ good   - bad   0 reset"
 	if w >= 60 {

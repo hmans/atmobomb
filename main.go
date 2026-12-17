@@ -24,7 +24,7 @@ func demoThread() thread {
 		{"pixel", "Anyone using AI is a worthless idiot.", "ai_hostility", .96},
 		{"film", "", "", 0},
 		{"pixel", "I disagree with the whole approach.", "", 0},
-		{"sparrow", "I worry about privacy.", "", 0},
+		{"sparrow", "I disagree with the whole approach!", "", 0},
 	} {
 		r := reply{ParentHandle: t.Root.Author.Handle, Parent: t.Root.Record.Text, Media: x.text == "", Scores: map[string]float64{x.id: x.score}}
 		if r.Media {
@@ -35,6 +35,7 @@ func demoThread() thread {
 			r.Scores = map[string]float64{"death_wish": .01, "violence": .02, "ai_hostility": .03}
 		}
 		r.Post.Record.Text = x.text
+		r.Post.Record.CreatedAt = time.Date(2026, 1, 1, 12, []int{0, 7, 8, 8, 25}[i], 0, 0, time.UTC).Format(time.RFC3339)
 		r.Post.Author.Handle = x.handle + ".example"
 		r.Post.Author.DID = "did:plc:" + x.handle
 		r.Post.URI = fmt.Sprint(i)

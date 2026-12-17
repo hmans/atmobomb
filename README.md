@@ -26,7 +26,11 @@ even in a dry run. Use `atombomb safe` to list entries and
 
 Use **↑ ↓** to move and **Space** to select. **Enter** toggles details below
 the list. **PgUp/PgDn** scrolls them. **o** opens the post in your browser.
-**Tab** switches to memes. **+** ignores a meme, **-** preselects matching
+**Tab** cycles through accounts, memes and the thread report.
+In the report, **Enter** filters by rule, image or repeated text.
+**Esc** clears the filter. **Ctrl+B** only acts on selected accounts in the filter.
+
+In Memes, **+** ignores a meme, **-** preselects matching
 accounts and **0** resets the rating. Other rules still apply.
 
 Press **Ctrl+B** and confirm with **Enter**. **Esc** cancels the three-second

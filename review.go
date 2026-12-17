@@ -10,6 +10,10 @@ import (
 )
 
 type review struct {
+	excluded                      int
+	stats                         *threadReport
+	reportPos                     int
+	filter                        *reportFilter
 	help                          bool
 	helpOffset                    int
 	native                        *graphics
@@ -141,11 +145,26 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if m.stats != nil {
+			m.reportKey(key)
+			return m, nil
+		}
+		if m.filter != nil && !m.pictureView && (key == "esc" || key == "tab") {
+			m.clearFilter()
+			if key == "tab" {
+				m.openReport()
+			}
+			return m, nil
+		}
 		if key == "ctrl+b" {
 			m.confirmSelection()
 			return m, nil
 		}
-		if key == "tab" && !m.pictureView && !m.showMemes && len(m.memes) > 0 {
+		if key == "tab" && !m.pictureView {
+			if m.showMemes || len(m.memes) == 0 {
+				m.openReport()
+				return m, nil
+			}
 			m.showMemes = true
 			m.detail = false
 			m.feedback = ""
@@ -184,6 +203,9 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if next >= 0 && next < len(m.list) {
 				m.pos, m.item, m.scroll = next, 0, 0
+				if m.filter != nil {
+					m.item = m.filter.row.hits[next].item
+				}
 			}
 		case "pgup", "pgdown":
 			m.scrollDetails(key == "pgdown")

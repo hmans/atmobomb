@@ -30,7 +30,11 @@ func (m review) helpLines() []string {
 	add("Current memes come first, then saved ones.")
 	add("+ Good ignores this meme. Other rules still apply.")
 	add("- Bad preselects matching accounts for review.")
-	add("0 resets the rating to your config. Tab returns.")
+	add("0 resets the rating to your config. Esc returns.")
+	add(mint.Render("Tab · Thread Report"))
+	add("Counts show distinct accounts per row. All bars use the same scale.")
+	add("Enter filters accounts. Ctrl+B acts only on selected accounts in the filter.")
+	add("Esc clears the filter. Tab reopens the report.")
 	return lines
 }
 
