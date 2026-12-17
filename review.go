@@ -10,6 +10,7 @@ import (
 )
 
 type review struct {
+	refreshStatus                 string
 	visual                        *visualIndex
 	search                        memeSearch
 	themeStatus                   string
@@ -164,6 +165,10 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if key == "ctrl+b" {
+			if m.mode == modeLive && m.savedAt != "" {
+				m.flash("Live blocks require a successful refresh")
+				return m, nil
+			}
 			m.confirmSelection()
 			return m, nil
 		}

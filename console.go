@@ -36,7 +36,7 @@ func (m review) footer(rows []string, help ...string) []string {
 
 func (m review) rosterHeader() []string {
 	rows := []string{m.heading()}
-	if m.h < 18 {
+	if m.h < 18 && m.refreshStatus == "" {
 		return rows
 	}
 	note := ""
@@ -45,6 +45,9 @@ func (m review) rosterHeader() []string {
 	}
 	if m.showMemes && m.memeStatus != "" {
 		note = m.memeStatus
+	}
+	if m.refreshStatus != "" {
+		note = strings.TrimPrefix(note+" · "+m.refreshStatus, " · ")
 	}
 	if m.meter != nil {
 		if stop := m.meter.read().Stop; stop != "" {
@@ -274,7 +277,7 @@ func (m review) View() tea.View {
 		rows = m.memePanel(w)
 	default:
 		if len(m.list) == 0 {
-			rows = m.footer([]string{m.heading(), "", "No accounts to review."}, m.navigationHint()+"  q quit")
+			rows = m.footer(append(m.rosterHeader(), "", "No accounts to review."), m.navigationHint()+"  q quit")
 		} else {
 			rows = m.roster(w)
 		}

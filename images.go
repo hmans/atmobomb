@@ -113,7 +113,7 @@ func fetchImage(ctx context.Context, src string, maxDim int) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func (pic *picture) load(ctx context.Context, cache *sql.DB, opt imageOptions) error {
+func (pic *picture) load(ctx context.Context, cache *sql.DB, opt imageOptions, offline bool) error {
 	key := sha256.Sum256([]byte(fmt.Sprintf("%d:%s", opt.MaxDimension, pic.URL)))
 	if opt.Cache {
 		err := cache.QueryRowContext(ctx, "SELECT data FROM pictures WHERE hash=?", key[:]).Scan(&pic.Data)
@@ -122,6 +122,9 @@ func (pic *picture) load(ctx context.Context, cache *sql.DB, opt imageOptions) e
 		}
 	}
 	if len(pic.Data) == 0 {
+		if offline {
+			return sql.ErrNoRows
+		}
 		data, err := fetchImage(ctx, pic.URL, opt.MaxDimension)
 		if err != nil {
 			return err
@@ -170,6 +173,7 @@ func readLibrary(ctx context.Context, db *sql.DB) ([]uint64, error) {
 // One loader per scan. A single worker owns the URL cache until the
 // thread is complete, then the main scan picks up any remaining images.
 type imageLoader struct {
+	offline     bool
 	db, library *sql.DB
 	opt         imageOptions
 	feed        *scanFeed
@@ -195,7 +199,7 @@ func (l *imageLoader) load(ctx context.Context, pic *picture) {
 		pic.Data, pic.Hash, pic.Known = prior.Data, prior.Hash, prior.Known
 		return
 	}
-	if err := pic.load(ctx, l.db, l.opt); err != nil {
+	if err := pic.load(ctx, l.db, l.opt, l.offline); err != nil {
 		pic.Data = nil
 	} else {
 		if l.opt.Similarity.Enabled {

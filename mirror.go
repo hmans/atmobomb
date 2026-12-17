@@ -48,6 +48,9 @@ func openDatabase(path string) (*sql.DB, error) {
  CREATE TABLE IF NOT EXISTS accounts (
    did TEXT PRIMARY KEY, head TEXT NOT NULL, follows BLOB NOT NULL, blocks BLOB NOT NULL
  );
+ CREATE TABLE IF NOT EXISTS account_sync (
+   did TEXT PRIMARY KEY, synced INTEGER NOT NULL
+ );
  CREATE TABLE IF NOT EXISTS block_history (
    id INTEGER PRIMARY KEY, account TEXT NOT NULL, subject TEXT NOT NULL,
    created_at TEXT NOT NULL, head TEXT NOT NULL, record_uri TEXT NOT NULL, record_cid TEXT NOT NULL
@@ -59,10 +62,23 @@ func openDatabase(path string) (*sql.DB, error) {
 	return db, nil
 }
 
+const graphTTL = 6 * time.Hour
+
 type graph struct {
+	synced             int64
 	head               string
 	following, blocked []string
 	protected          map[string]bool
+}
+
+func (g *graph) protect(ctx context.Context, db *sql.DB, did string) error {
+	g.protected = map[string]bool{did: true}
+	for _, ids := range [][]string{g.following, g.blocked} {
+		for _, id := range ids {
+			g.protected[id] = true
+		}
+	}
+	return protectSafe(ctx, db, did, g.protected)
 }
 
 func (s sky) latest(ctx context.Context) (string, error) {
@@ -76,18 +92,19 @@ func (s sky) latest(ctx context.Context) (string, error) {
 	return head.CID, nil
 }
 
-func loadGraph(ctx context.Context, db *sql.DB, did, head string) (graph, bool, error) {
+func loadGraph(ctx context.Context, db *sql.DB, did string) (graph, bool, error) {
+	var g graph
 	var f, b []byte
-	err := db.QueryRowContext(ctx, "SELECT follows,blocks FROM accounts WHERE did=? AND head=?", did, head).Scan(&f, &b)
-	g := graph{head: head}
+	err := db.QueryRowContext(ctx, `SELECT head,follows,blocks,coalesce(synced,0)
+ FROM accounts LEFT JOIN account_sync USING(did) WHERE did=?`, did).Scan(&g.head, &f, &b, &g.synced)
 	if err == sql.ErrNoRows {
-		return g, false, nil
+		return graph{}, false, nil
 	}
 	if err != nil {
-		return g, false, err
+		return graph{}, false, err
 	}
 	if json.Unmarshal(f, &g.following) != nil || json.Unmarshal(b, &g.blocked) != nil || g.following == nil || g.blocked == nil {
-		return graph{head: head}, false, nil
+		return graph{}, false, nil
 	}
 	return g, true, nil
 }
@@ -110,6 +127,15 @@ func (g graph) save(ctx context.Context, db *sql.DB, did string, added []string,
 	if err != nil {
 		return err
 	}
+	// A write-through updates the lists without extending their lifetime.
+	if g.head == "" {
+		_, err = tx.ExecContext(ctx, "DELETE FROM account_sync WHERE did=?", did)
+	} else {
+		_, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO account_sync(did,synced) VALUES(?,?)", did, g.synced)
+	}
+	if err != nil {
+		return err
+	}
 	when := time.Now().UTC().Format(time.RFC3339Nano)
 	for i, subject := range added {
 		var r receipt
@@ -124,35 +150,51 @@ func (g graph) save(ctx context.Context, db *sql.DB, did string, added []string,
 	return tx.Commit()
 }
 
-// A cursor is not a snapshot. Only publish lists if the head stayed
-// unchanged across all pages. Always fetch follows again before writes.
-func (s sky) snapshot(ctx context.Context, db *sql.DB, beforeWrite bool, progress report) (graph, error) {
+type syncMode int
+
+const (
+	forReview syncMode = iota
+	beforeBlock
+	forceSync
+)
+
+func (s sky) snapshot(ctx context.Context, db *sql.DB, mode syncMode, progress report) (graph, error) {
+	g, hit, err := loadGraph(ctx, db, s.did)
+	if err != nil {
+		return graph{}, err
+	}
+	age := time.Since(time.Unix(g.synced, 0))
+	fresh := hit && age >= 0 && age < graphTTL && mode != forceSync
+	if fresh && mode == forReview {
+		progress.update(follows, 0, 0, fmt.Sprintf("%d cached", len(g.following)))
+		progress.update(blocks, 0, 0, fmt.Sprintf("%d cached", len(g.blocked)))
+		err = g.protect(ctx, db, s.did)
+		return g, err
+	}
+	// Only publish paginated lists if the repository stayed stable. Before
+	// writes, always fetch follows and use the verified head for swapCommit.
 	for attempt := 0; attempt < 2; attempt++ {
 		head, err := s.latest(ctx)
 		if err != nil {
 			return graph{}, err
 		}
-		g, hit, err := loadGraph(ctx, db, s.did, head)
-		if err != nil {
-			return graph{}, err
-		}
-		if !hit || beforeWrite {
+		// Older databases have no sync time. An identical commit verifies both lists.
+		if hit && g.synced == 0 && g.head == head && mode == forReview {
+			g.synced = time.Now().Unix()
+		} else {
 			g.following, err = s.records(ctx, "follow", follows, progress)
 			if err != nil {
 				return graph{}, err
 			}
-		} else {
-			progress.update(follows, 0, 0, fmt.Sprintf("%d cached", len(g.following)))
-		}
-		if !hit {
-			g.blocked, err = s.records(ctx, "block", blocks, progress)
-			if err != nil {
-				return graph{}, err
+			if fresh {
+				progress.update(blocks, 0, 0, fmt.Sprintf("%d cached", len(g.blocked)))
+			} else {
+				g.blocked, err = s.records(ctx, "block", blocks, progress)
+				if err != nil {
+					return graph{}, err
+				}
+				g.synced = time.Now().Unix()
 			}
-		} else {
-			progress.update(blocks, 0, 0, fmt.Sprintf("%d cached", len(g.blocked)))
-		}
-		if !hit || beforeWrite {
 			end, err := s.latest(ctx)
 			if err != nil {
 				return graph{}, err
@@ -160,20 +202,13 @@ func (s sky) snapshot(ctx context.Context, db *sql.DB, beforeWrite bool, progres
 			if end != head {
 				continue
 			}
-			if err = g.save(ctx, db, s.did, nil, nil); err != nil {
-				return graph{}, err
-			}
 		}
-		g.protected = map[string]bool{s.did: true}
-		for _, ids := range [][]string{g.following, g.blocked} {
-			for _, id := range ids {
-				g.protected[id] = true
-			}
-		}
-		if err := protectSafe(ctx, db, s.did, g.protected); err != nil {
+		g.head = head
+		if err = g.save(ctx, db, s.did, nil, nil); err != nil {
 			return graph{}, err
 		}
-		return g, nil
+		err = g.protect(ctx, db, s.did)
+		return g, err
 	}
 	return graph{}, fmt.Errorf("account changed during sync, retry the scan")
 }

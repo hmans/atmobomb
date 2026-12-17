@@ -106,8 +106,41 @@ func newCommand() *cobra.Command {
 	cmd.PersistentFlags().StringVar(&o.path, "config", "", "read TOML settings from this file (default ./atombomb.toml)")
 	cmd.PersistentFlags().StringVar(&o.account, "account", "", "override the configured Bluesky handle")
 	cmd.MarkFlagsMutuallyExclusive("demo", "live", "cached")
-	cmd.AddCommand(safeCommand(&o))
+	cmd.AddCommand(safeCommand(&o), syncCommand(&o))
 	return cmd
+}
+
+func syncCommand(o *options) *cobra.Command {
+	return &cobra.Command{
+		Use: "sync", Short: "Refresh all follows and blocks from Bluesky", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			p, err := config(o.path)
+			if err != nil {
+				return err
+			}
+			handle := o.handle(p)
+			if handle == "" {
+				return fmt.Errorf("set handle in atombomb.toml or pass --account")
+			}
+			ctx := cmd.Context()
+			s, err := account(ctx, handle)
+			if err != nil {
+				return err
+			}
+			db, err := openMirror()
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+			cmd.Println("Reading follows and blocks…")
+			g, err := s.snapshot(ctx, db, forceSync, nil)
+			if err != nil {
+				return err
+			}
+			cmd.Printf("Synced %d follows and %d blocks.\n", len(g.following), len(g.blocked))
+			return nil
+		},
+	}
 }
 
 func (o options) handle(p policy) string {
@@ -170,7 +203,12 @@ func (o options) run(parent context.Context, link string) error {
 			app.key = os.Getenv("OPENROUTER_API_KEY")
 		}
 	}
-	if _, err := tea.NewProgram(app).Run(); err != nil {
+	_, err = tea.NewProgram(app).Run()
+	if app.refreshDone != nil {
+		cancel()
+		<-app.refreshDone
+	}
+	if err != nil {
 		return err
 	}
 	if app.err != nil {

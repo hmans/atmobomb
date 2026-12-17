@@ -17,6 +17,11 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+const cacheSchema = `
+CREATE TABLE IF NOT EXISTS scores (hash BLOB PRIMARY KEY, result TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS review_sources (
+ owner TEXT, path TEXT, did TEXT NOT NULL, uri TEXT NOT NULL, PRIMARY KEY(owner,path));`
+
 func cache() (*sql.DB, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
@@ -31,7 +36,7 @@ func cache() (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	_, err = db.Exec("CREATE TABLE IF NOT EXISTS scores (hash BLOB PRIMARY KEY, result TEXT NOT NULL)")
+	_, err = db.Exec(cacheSchema)
 	if err != nil {
 		db.Close()
 		return nil, err

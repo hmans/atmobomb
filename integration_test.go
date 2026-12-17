@@ -18,13 +18,13 @@ func TestBluesky(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := testDB(t)
-	g, err := s.snapshot(ctx, db, false, nil)
+	g, err := s.snapshot(ctx, db, forReview, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Log("protected", len(g.protected))
 	var trk tracker
-	if _, err = s.snapshot(ctx, db, false, trk.record); err != nil {
+	if _, err = s.snapshot(ctx, db, forReview, trk.record); err != nil {
 		t.Fatal(err)
 	}
 	t.Log(trk.read().details)

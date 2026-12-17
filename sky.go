@@ -126,7 +126,7 @@ func (s sky) block(ctx context.Context, db *sql.DB, password string, ids []strin
 	if session.DID != s.did || session.AccessJwt == "" {
 		return 0, fmt.Errorf("session mismatch")
 	}
-	g, err := s.snapshot(ctx, db, true, progress)
+	g, err := s.snapshot(ctx, db, beforeBlock, progress)
 	if err != nil {
 		return 0, err
 	}

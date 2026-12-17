@@ -93,9 +93,11 @@ const (
 )
 
 type application struct {
-	pulsePending bool
-	graphics     graphics
-	cached       bool
+	refreshResult *scanned
+	refreshDone   chan struct{}
+	pulsePending  bool
+	graphics      graphics
+	cached        bool
 	review
 	phase                  phase
 	ctx                    context.Context
@@ -118,7 +120,7 @@ type application struct {
 func (a *application) Init() tea.Cmd {
 	cmds := []tea.Cmd{tick()}
 	if a.mode != modeDemo {
-		cmds = append(cmds, a.scan)
+		cmds = append(cmds, a.initialScan)
 	}
 	if a.graphics.probe {
 		cmds = append(cmds, graphicsQuery())
@@ -126,7 +128,7 @@ func (a *application) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-func (a *application) scan() tea.Msg {
+func (a *application) scan() scanned {
 	ctx := a.ctx
 	log := a.progress.record
 	s, err := account(ctx, a.owner)
@@ -134,7 +136,7 @@ func (a *application) scan() tea.Msg {
 		return scanned{err: err}
 	}
 	log(connect, 0, 0, "Connected")
-	g, err := s.snapshot(ctx, a.db, false, log)
+	g, err := s.snapshot(ctx, a.db, forReview, log)
 	if err != nil {
 		return scanned{err: err}
 	}
@@ -160,6 +162,14 @@ func (a *application) scan() tea.Msg {
 	if err != nil {
 		return scanned{err: err}
 	}
+	if _, err = db.ExecContext(ctx, "INSERT OR REPLACE INTO review_sources VALUES(?,?,?,?)", a.owner, sourcePath(a.link), s.did, uri); err != nil {
+		return scanned{err: err}
+	}
+	return a.analyzeThread(s, g, t, loader)
+}
+
+func (a *application) analyzeThread(s sky, g graph, t thread, loader *imageLoader) scanned {
+	ctx, db, log := a.ctx, loader.db, a.progress.record
 	replies := t.unprotectedReplies(g.protected)
 	detail := fmt.Sprintf("%d found · %d excluded", len(t.Replies), len(t.Replies)-len(replies))
 	if t.Cached > 0 && t.Cached < len(t.Replies) {
@@ -170,14 +180,14 @@ func (a *application) scan() tea.Msg {
 	}
 	t.Excluded = len(t.Replies) - len(replies)
 	t.Replies = replies
-	t.feed = feed
-	if err = loader.finish(ctx, &t, log); err != nil {
+	t.feed = loader.feed
+	if err := loader.finish(ctx, &t, log); err != nil {
 		return scanned{err: err}
 	}
 	log(fetch, 0, 0, detail)
 	groups := a.p.Images.prepareGroups(ctx, a.db, &t)
 	log(analyze, 0, len(replies), fmt.Sprintf("0 / %d replies", len(replies)))
-	err = a.p.analyze(ctx, db, a.meter, &t, a.key, log)
+	err := a.p.analyze(ctx, db, a.meter, &t, a.key, log)
 	if err == nil {
 		a.p.Images.organize(ctx, a.db, a.meter, a.key, &t, groups, log)
 		a.p.findThemes(ctx, db, a.meter, &t, a.key, log)
@@ -218,6 +228,18 @@ func (a *application) finishScan(result scanned) (tea.Model, tea.Cmd) {
 		return a, tea.Quit
 	}
 	a.server = result.s
+	if err := a.review.loadScan(result, a.all); err != nil {
+		a.err = err
+		return a, tea.Quit
+	}
+	if a.refreshStatus == "" && len(a.list) == 0 && len(a.memes) == 0 && len(a.hidden) == 0 {
+		a.summary = fmt.Sprintf("No candidates. %d thread gaps.", a.gaps)
+		return a, tea.Quit
+	}
+	return a.startReview()
+}
+
+func (a *review) loadScan(result scanned, all bool) error {
 	a.root = result.t.Root
 	a.themeStatus = result.t.ThemeStatus
 	a.visual = result.t.visual
@@ -230,21 +252,19 @@ func (a *application) finishScan(result scanned) (tea.Model, tea.Cmd) {
 	if a.library != nil {
 		prefs, err := loadPreferences(a.library, a.accountDID)
 		if err != nil {
-			a.err = err
-			return a, tea.Quit
+			return err
 		}
 		a.p.preferences = prefs
 	}
 	for _, c := range a.p.candidates(result.t, true) {
-		if a.all || c.label != "" {
+		if all || c.label != "" {
 			a.list = append(a.list, c)
 		} else {
 			a.hidden = append(a.hidden, c)
 		}
 	}
 	if err := a.loadCatalog(); err != nil {
-		a.err = err
-		return a, tea.Quit
+		return err
 	}
 	if a.visual != nil {
 		for _, e := range a.visual.entries {
@@ -254,11 +274,7 @@ func (a *application) finishScan(result scanned) (tea.Model, tea.Cmd) {
 	a.scoreImages()
 	rankAccounts(a.list)
 	a.indexMemes(result.t.MemeStatus)
-	if len(a.list) == 0 && len(a.memes) == 0 && len(a.hidden) == 0 {
-		a.summary = fmt.Sprintf("No candidates. %d thread gaps.", a.gaps)
-		return a, tea.Quit
-	}
-	return a.startReview()
+	return nil
 }
 
 func (a *application) demo(elapsed time.Duration) {
@@ -298,6 +314,10 @@ func (a *application) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.beat++
 		return a, a.reviewPulse()
 	}
+	if v, ok := msg.(refreshed); ok {
+		a.refreshResult = &v.scanned
+		return a, a.acceptRefresh()
+	}
 	if a.phase == countdown {
 		return a.updateCountdown(msg)
 	}
@@ -307,6 +327,8 @@ func (a *application) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
 		a.w, a.h = v.Width, v.Height
+	case preview:
+		return a.startPreview(v.scanned)
 	case scanned:
 		if a.phase == scanning {
 			return a.finishScan(v)
@@ -348,7 +370,7 @@ func (a *application) updateReview(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := a.review.Update(msg)
 	a.review = next.(review)
 	if !a.approved {
-		return a, tea.Batch(cmd, a.reviewPulse())
+		return a, tea.Batch(cmd, a.acceptRefresh(), a.reviewPulse())
 	}
 	a.approved = false
 	a.phase = countdown
@@ -394,7 +416,7 @@ func (a *application) updateCountdown(msg tea.Msg) (tea.Model, tea.Cmd) {
 	a.phase = reviewing
 	a.pending = nil
 	a.flash("Countdown cancelled")
-	return a, exit
+	return a, tea.Batch(exit, a.acceptRefresh())
 }
 
 func (a *application) applySelection() (tea.Model, tea.Cmd) {

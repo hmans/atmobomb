@@ -19,6 +19,14 @@ Copy [atombomb.example.toml](atombomb.example.toml) to `atombomb.toml`, set
 With `OPENROUTER_API_KEY` set, scans send text and images to OpenRouter
 and can cost money, even in a dry run. Use `--local` to skip OpenRouter.
 
+Reopen a thread to review saved replies while Atombomb checks for updates.
+New candidates start unselected. Live blocks wait for a successful refresh.
+Use `--cached` to skip the update.
+
+Atombomb caches follows and blocks for six hours across threads. Run
+`atombomb sync` to refresh both lists now. Atombomb always checks follows
+again before it blocks anyone.
+
 The meter, number and sort order use the highest rule or BAD score (0–1).
 A dash means no score. **s** saves an account to your local safe list,
 even in a dry run. Use `atombomb safe` to list entries and

@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 )
 
 type scanOptions struct {
@@ -128,19 +130,34 @@ func refreshThread(ctx context.Context, old thread, progress report, opt scanOpt
 		children[r.ParentURI] = append(children[r.ParentURI], r.Post.URI)
 	}
 	current := map[string]post{}
-	for i := 0; i < len(ids); i += 25 {
-		end := min(len(ids), i+25)
-		q := url.Values{"uris": ids[i:end]}
-		var res struct{ Posts []post }
-		if err := request(ctx, appView+"app.bsky.feed.getPosts?"+q.Encode(), "", nil, &res); err != nil {
+	const batchSize, parallel = 25, 4
+	for i := 0; i < len(ids); i += batchSize * parallel {
+		end := min(len(ids), i+batchSize*parallel)
+		batches := make([][]post, (end-i+batchSize-1)/batchSize)
+		group, bctx := errgroup.WithContext(ctx)
+		for n := range batches {
+			start := i + n*batchSize
+			q := url.Values{"uris": ids[start:min(start+batchSize, end)]}
+			group.Go(func() error {
+				var res struct{ Posts []post }
+				if err := request(bctx, appView+"app.bsky.feed.getPosts?"+q.Encode(), "", nil, &res); err != nil {
+					return err
+				}
+				if res.Posts == nil {
+					return fmt.Errorf("incomplete post check")
+				}
+				batches[n] = res.Posts
+				return nil
+			})
+		}
+		if err := group.Wait(); err != nil {
 			return thread{}, err
 		}
-		if res.Posts == nil {
-			return thread{}, fmt.Errorf("incomplete post check")
-		}
-		for _, p := range res.Posts {
-			if _, ok := prior[p.URI]; ok && strings.HasPrefix(p.Author.DID, "did:") {
-				current[p.URI] = p
+		for _, batch := range batches {
+			for _, p := range batch {
+				if _, ok := prior[p.URI]; ok && strings.HasPrefix(p.Author.DID, "did:") {
+					current[p.URI] = p
+				}
 			}
 		}
 		// The root may be last in the first response. Publish only validated
