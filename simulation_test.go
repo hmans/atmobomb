@@ -21,7 +21,7 @@ func dryFixture(t *testing.T) *application {
 	if _, err := db.Exec("INSERT INTO safe_accounts VALUES('did:me','did:safe','safe')"); err != nil {
 		t.Fatal(err)
 	}
-	a := &application{ctx: t.Context(), db: db, still: true, all: true, review: review{mode: modeDry, owner: "@me", w: 80, h: 24, library: db}}
+	a := &application{ctx: t.Context(), db: db, still: true, review: review{mode: modeDry, owner: "@me", w: 80, h: 24, library: db}}
 	a.finishScan(scanned{s: sky{"https://test/", "did:me"}, t: warmThread("safe", "friend", "blocked", "other")})
 	for i := range a.list {
 		a.toggle(i)

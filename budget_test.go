@@ -113,7 +113,7 @@ func TestUnknownPricesStayLocal(t *testing.T) {
 }
 
 func TestImageDecisionAndCache(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	p.Images.Enabled = true
 	db := testDB(t)
 	if _, err := db.Exec("CREATE TABLE scores(hash BLOB PRIMARY KEY,result TEXT)"); err != nil {
@@ -161,7 +161,7 @@ func TestZeroBudgetPreservesReview(t *testing.T) {
 	if _, err := db.Exec("CREATE TABLE scores(hash BLOB PRIMARY KEY,result TEXT)"); err != nil {
 		t.Fatal(err)
 	}
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	b := testMeter(t, db, limits{})
 	mock(t, func(*http.Request) *http.Response { panic("unexpected network call") })
 	sample := demoThread()

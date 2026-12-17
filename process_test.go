@@ -11,7 +11,7 @@ import (
 )
 
 func TestScanFrames(t *testing.T) {
-	p, err := embeddedPolicy()
+	p, err := samplePolicy()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestStopWriteWaitsForResult(t *testing.T) {
 }
 
 func TestConsole(t *testing.T) {
-	p, err := embeddedPolicy()
+	p, err := samplePolicy()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestConsole(t *testing.T) {
 }
 
 func TestSimulationReceipt(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	a := &application{phase: reviewing, review: review{list: p.candidates(demoThread(), false), mode: "DEMO", p: p, w: 80, h: 24}}
 	a.selectSuggestions()
 	a.Update(ctrlB())
@@ -116,7 +116,7 @@ func TestSimulationReceipt(t *testing.T) {
 }
 
 func TestReviewLabelsAndResize(t *testing.T) {
-	p, err := embeddedPolicy()
+	p, err := samplePolicy()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestReviewLabelsAndResize(t *testing.T) {
 }
 
 func TestConfirmationUsesReviewedOrder(t *testing.T) {
-	p, err := embeddedPolicy()
+	p, err := samplePolicy()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestBlastLayout(t *testing.T) {
 }
 
 func TestNoMotionSkipsBlasts(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	a := &application{still: true, review: review{p: p, mode: modeDemo}}
 	a.finishScan(scanned{t: demoThread()})
 	if a.phase != reviewing || !a.burst.IsZero() {
@@ -225,7 +225,7 @@ func TestNoMotionSkipsBlasts(t *testing.T) {
 }
 
 func TestLiveCountdown(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	a := &application{phase: reviewing, review: review{p: p, mode: modeLive, w: 80, h: 24, list: p.candidates(demoThread(), false)}}
 	arm := func() {
 		a.selectSuggestions()
@@ -291,7 +291,7 @@ func TestLiveCountdown(t *testing.T) {
 }
 
 func TestCompactReviewHeader(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	for _, h := range []int{18, 24, 32} {
 		m := review{p: p, mode: modeDemo, w: 80, h: h, list: p.candidates(demoThread(), false)}
 		m.indexMemes("")
@@ -418,7 +418,7 @@ func TestScanFallout(t *testing.T) {
 }
 
 func TestDryRunBlast(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	a := &application{phase: reviewing, review: review{p: p, mode: modeDry, w: 80, h: 24, list: p.candidates(demoThread(), false)}}
 	a.selectSuggestions()
 	a.Update(ctrlB())

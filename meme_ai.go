@@ -102,7 +102,11 @@ func identifyMemes(ctx context.Context, b *meter, key string, quote reservation,
 
 func structuredChat(ctx context.Context, b *meter, key string, quote reservation, image bool, name string, props obj, ids []string, messages []obj) (string, error) {
 	schema := obj{"type": "object", "properties": props, "required": ids, "additionalProperties": false}
-	body := obj{"model": memeModel, "max_tokens": memeTokens, "temperature": 0,
+	tokens := memeTokens
+	if name == "categories" {
+		tokens = categoryTokens
+	}
+	body := obj{"model": memeModel, "max_tokens": tokens, "temperature": 0,
 		"messages":        messages,
 		"response_format": obj{"type": "json_schema", "json_schema": obj{"name": name, "strict": true, "schema": schema}},
 		"provider": obj{"only": []string{quote.provider}, "allow_fallbacks": false, "require_parameters": true,

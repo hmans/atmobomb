@@ -121,7 +121,7 @@ func TestDecisionsCache(t *testing.T) {
 		}
 		return response(200, `{"usage":{"cost":0.00001},"answers":{"x":{"type":"noul","noul":0.93}}}`)
 	})
-	p := policy{Model: "liquid/d1.3", Rules: []rule{{ID: "x", Name: "Rule", Instructions: "Question", Threshold: .8}}}
+	p := policy{Model: "liquid/d1.3", categories: []category{{ID: "x", Name: "Rule", Instructions: "Question", Threshold: .8}}}
 	for i, root := range []string{"a", "a", "b"} {
 		scores, err := p.decide(context.Background(), db, b, "fake", root, demoThread().Replies[0])
 		if i < 2 && (err != nil || scores["x"] != .93) {
@@ -130,7 +130,7 @@ func TestDecisionsCache(t *testing.T) {
 		if i == 2 && err == nil {
 			t.Fatal("missing answer accepted")
 		}
-		p.Rules[0].Threshold = .7
+		p.categories[0].Threshold = .7
 	}
 	if calls != 2 {
 		t.Fatal(calls)
@@ -138,7 +138,7 @@ func TestDecisionsCache(t *testing.T) {
 }
 
 func TestReview(t *testing.T) {
-	p, err := embeddedPolicy()
+	p, err := samplePolicy()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,4 +217,10 @@ threshold = 0.9`)
 			t.Fatal(p.Handle, err)
 		}
 	}
+}
+
+func samplePolicy() (policy, error) {
+	p, err := embeddedPolicy()
+	p.categories = demoCategories()
+	return p, err
 }

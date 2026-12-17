@@ -18,6 +18,7 @@ action = "suggest"
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.categories = demoCategories()
 	sample := memeSample()
 	for i, r := range sample.Replies {
 		pic := &r.Pictures[0]
@@ -65,7 +66,7 @@ action = "suggest"
 }
 
 func TestMemePreferences(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	db := testDB(t)
 	sample := memeSample()
 	for _, r := range sample.Replies {
@@ -74,8 +75,11 @@ func TestMemePreferences(t *testing.T) {
 	}
 	sample.Replies[0].Scores = map[string]float64{"death_wish": .98}
 	start := func(owner string, all bool) *application {
-		a := &application{still: true, all: all, review: review{library: db, p: p, w: 80, h: 24}}
+		a := &application{still: true, review: review{library: db, p: p, w: 80, h: 24}}
 		a.finishScan(scanned{s: sky{did: owner}, t: sample})
+		if !all {
+			a.toggleAllAccounts()
+		}
 		return a
 	}
 	a := start("alice", false)
@@ -101,7 +105,7 @@ func TestMemePreferences(t *testing.T) {
 }
 
 func TestImageOrder(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	sample := memeSample()
 	for i := range sample.Replies {
 		r := &sample.Replies[i]
@@ -117,7 +121,7 @@ func TestImageOrder(t *testing.T) {
 }
 
 func TestRankByHighestRule(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	var sample thread
 	add := func(handle, rule string, score float64) {
 		r := reply{Scores: map[string]float64{rule: score}}
@@ -160,7 +164,7 @@ func TestRankByHighestRule(t *testing.T) {
 }
 
 func TestPreferenceMovesAccountWithSelection(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	sample := memeSample()
 	for i, r := range sample.Replies {
 		name := "one"
@@ -183,7 +187,7 @@ func TestPreferenceMovesAccountWithSelection(t *testing.T) {
 }
 
 func TestRuleScale(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	sample := demoThread()
 	sample.Replies[0].Scores = nil
 	sample.Replies[1].Scores = map[string]float64{"violence": .12}
@@ -200,7 +204,7 @@ func TestRuleScale(t *testing.T) {
 }
 
 func TestRestoreHiddenMemeAndRateSavedMeme(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	db := testDB(t)
 	if _, err := db.Exec(`INSERT INTO meme_preferences VALUES('alice','name:smileyface','ignore');
 	INSERT INTO meme_labels VALUES('digest',0,'Silence Brand','A crab'),
@@ -211,6 +215,7 @@ func TestRestoreHiddenMemeAndRateSavedMeme(t *testing.T) {
 	sample.Replies = sample.Replies[2:3]
 	a := &application{still: true, review: review{p: p, library: db, w: 80, h: 24}}
 	a.finishScan(scanned{s: sky{did: "alice"}, t: sample})
+	a.toggleAllAccounts()
 	if a.err != nil || len(a.list) != 0 || len(a.memes) != 2 || !strings.Contains(a.View().Content, "tab memes") {
 		t.Fatal(a.err, a.View().Content)
 	}
@@ -230,5 +235,16 @@ func TestRestoreHiddenMemeAndRateSavedMeme(t *testing.T) {
 	prefs, err := loadPreferences(db, "alice")
 	if err != nil || prefs["name:smileyface"] != "suggest" || prefs["name:silencebrand"] != "suggest" {
 		t.Fatal(prefs, err)
+	}
+}
+
+func TestRoundedScoreShowsSource(t *testing.T) {
+	p := policy{categories: []category{{"protest", "Boycott", "", "good", .75}, {"abuse", "Aggressive condemnation", "", "bad", .75}}}
+	tr := warmThread("example")
+	tr.Replies[0].Scores = map[string]float64{"protest": .97, "abuse": .7483}
+	m := review{p: p, list: p.candidates(tr, true)}
+	row := ansi.Strip(m.accountRows(1, 110)[0])
+	if !strings.Contains(row, "0.75 Below 75% · Aggressive condemnation") || m.list[0].suggested() || !strings.Contains(m.list[0].items[0].summary(), "GOOD · Boycott") {
+		t.Fatal(row)
 	}
 }

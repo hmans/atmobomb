@@ -12,7 +12,7 @@ import (
 )
 
 func TestConversationLayout(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	root := post{URI: "root"}
 	root.Record.Text = "Thread opener"
 	parent := post{URI: "parent"}
@@ -78,7 +78,7 @@ func TestBrowserOpensVisiblePost(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	m := review{p: p, mode: modeDry, w: 80, h: 24, list: p.candidates(demoThread(), false), pos: 1, item: 1}
 	m.indexMemes("")
 	press := func(code rune) tea.Cmd {
@@ -114,7 +114,7 @@ func TestBrowserOpensVisiblePost(t *testing.T) {
 }
 
 func TestReviewPanels(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	sample := demoThread()
 	sample.Replies[0].Post.Record.Text = strings.Repeat("Long reply. ", 100)
 	m := review{p: p, root: sample.Root, list: p.candidates(sample, false), mode: modeDry, w: 96, h: 24}

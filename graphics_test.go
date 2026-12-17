@@ -16,7 +16,7 @@ import (
 )
 
 func TestKittyGallery(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	sample := demoThread()
 	pic := demoPicture()
 	sample.Replies[2].Pictures = []picture{pic, pic, pic, pic}

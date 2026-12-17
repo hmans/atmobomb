@@ -14,12 +14,6 @@ import (
 //go:embed atmobomb.example.toml
 var defaults []byte
 
-type rule struct {
-	ID, Name, Instructions string
-	Icon                   string // Accepted but ignored in existing configs.
-	Threshold              float64
-}
-
 type imageOptions struct {
 	VectorBudget float64 `toml:"embedding_budget_usd"`
 	MemeBudget   float64 `toml:"meme_budget_usd"`
@@ -45,7 +39,10 @@ type policy struct {
 	Images      imageOptions
 	Handle      string
 	Model       string
-	Rules       []rule
+	Guidance    string `toml:"preferences"`
+	categories  []category
+	// Ignore obsolete tables in existing user files.
+	Legacy []map[string]any `toml:"rules"`
 }
 
 func config(path string) (policy, error) {
@@ -72,6 +69,7 @@ func embeddedPolicy() (policy, error) {
 
 func parsePolicy(b []byte) (policy, error) {
 	var p policy
+	p.Guidance = defaultGuidance
 	p.Budget = limits{Run: .25, Day: 1, Month: 5}
 	p.ThemeBudget = .03
 	p.Images.Enabled = true
@@ -96,8 +94,10 @@ func parsePolicy(b []byte) (policy, error) {
 		return p, fmt.Errorf("invalid image settings")
 	}
 	p.Handle = strings.TrimSpace(p.Handle)
-	if p.Model == "" || len(p.Rules) == 0 {
-		return p, fmt.Errorf("missing model or rules")
+	p.Legacy = nil
+	p.Guidance = strings.Join(strings.Fields(p.Guidance), " ")
+	if p.Model == "" {
+		return p, fmt.Errorf("missing model")
 	}
 	names := map[string]bool{}
 	for _, r := range p.Memes {
@@ -106,13 +106,6 @@ func parsePolicy(b []byte) (policy, error) {
 			return p, fmt.Errorf("invalid meme rule %q", r.Name)
 		}
 		names[id] = true
-	}
-	seen := map[string]bool{}
-	for _, r := range p.Rules {
-		if seen[r.ID] || r.ID == "" || r.Name == "" || r.Instructions == "" || !(r.Threshold > 0 && r.Threshold <= 1) {
-			return p, fmt.Errorf("invalid rule %q", r.ID)
-		}
-		seen[r.ID] = true
 	}
 	return p, nil
 }

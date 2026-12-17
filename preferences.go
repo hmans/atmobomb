@@ -85,8 +85,8 @@ func (m *review) setPreference(pic *picture, action string) {
 		c.summarize()
 		changed := old != c.suggested() || action == "suggest"
 		clearIgnored := action == "ignore" && !c.suggested()
-		if (changed || clearIgnored) && m.selected[idx] != c.suggested() {
-			m.toggle(idx)
+		if !c.safe && !m.manual[c.did] && (changed || clearIgnored) && m.selected[idx] != c.suggested() {
+			m.flipSelection(idx)
 		}
 	}
 	m.scoreImages()

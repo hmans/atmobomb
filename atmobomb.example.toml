@@ -2,7 +2,13 @@
 handle = ""
 model = "liquid/d1.3"
 
-# Part of the run budget. Zero uses cached themes only.
+# Used to suggest GOOD, BAD or neutral ratings for this thread.
+preferences = """
+I dislike personal attacks, threats, celebrating other people's misfortune
+and aggressive anti-AI rhetoric. Constructive criticism and disagreement are fine.
+"""
+
+# Includes text embeddings and category discovery. Zero uses cached results only.
 theme_budget_usd = 0.03
 
 [budget]
@@ -24,24 +30,6 @@ cache = true
 [images.similarity]
 enabled = true
 max_hamming_distance = 8
-
-[[rules]]
-id = "death_wish"
-name = "Death wish"
-instructions = "The reply author wishes death or serious harm on the original poster. Exclude quotations, condemnation and reporting."
-threshold = 0.85
-
-[[rules]]
-id = "violence"
-name = "Threat of violence"
-instructions = "The reply author threatens, encourages or endorses physical violence against a participant. Exclude quotations that condemn threats."
-threshold = 0.85
-
-[[rules]]
-id = "ai_hostility"
-name = "AI hostility"
-instructions = "The target reply explicitly insults people for using generative AI. Require an explicit reference to AI use in the reply itself. General hostility, criticism of technology and the topic of the parent alone do not qualify."
-threshold = 0.95
 
 # Optional default. Ratings in the Memes view override it for your account.
 # [[memes]]

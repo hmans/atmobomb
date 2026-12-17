@@ -13,7 +13,7 @@ func TestRelativeBadScore(t *testing.T) {
 	entry := func(group string, sim float32) visualEntry {
 		return visualEntry{group: group, title: group, vector: []float32{sim, float32(math.Sqrt(1 - float64(sim*sim)))}}
 	}
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	p.preferences = map[string]string{"bad": "suggest"}
 	ref := []visualEntry{
 		entry("bad", .9), entry("good", .8), entry("neutral", .7), entry("neutral", .3),
@@ -72,7 +72,7 @@ func TestIndistinguishableLibrary(t *testing.T) {
 }
 
 func TestCombinedAccountMeter(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	p.preferences = map[string]string{"ref": "suggest"}
 	tr := demoThread()
 	tr.Replies = tr.Replies[:3]

@@ -47,10 +47,15 @@ func demoThread() thread {
 // Include a small, pre-labelled paraphrase group in the offline walkthrough.
 func demoReportThread() thread {
 	t := demoThread()
+	t.categories = append(demoCategories(),
+		category{"debate", "Civil disagreement", "The reply disagrees without insulting anyone.", "good", categoryThreshold},
+		category{"water", "Water use", "The reply asks about or discusses water consumption.", "neutral", categoryThreshold})
+	t.Replies[3].Scores["debate"] = .97
+	t.Replies[4].Scores["debate"] = .94
 	t.Replies[2].Pictures[0] = demoGIF()
 	theme := &themeLabel{id: "water", name: "Water use in data centers"}
 	for i, text := range []string{"How much water did this use?", "What about the water needed to cool the servers?", "Those data centers consume so much water."} {
-		r := reply{Theme: theme, ParentHandle: t.Root.Author.Handle, Parent: t.Root.Record.Text, Scores: map[string]float64{"ai_hostility": .05}}
+		r := reply{Theme: theme, ParentHandle: t.Root.Author.Handle, Parent: t.Root.Record.Text, Scores: map[string]float64{"ai_hostility": .05, "water": .96}}
 		r.Post.Record.Text = text
 		r.Post.Record.CreatedAt = t.Replies[i+1].Post.Record.CreatedAt
 		r.Post.Author.Handle = []string{"river", "cloud", "rain"}[i] + ".example"
@@ -63,10 +68,10 @@ func demoReportThread() thread {
 }
 
 type options struct {
-	demo, dryRun, local, all, still bool
-	cached                          bool
-	path, account, graphics         string
-	images                          *bool
+	demo, dryRun, local, still bool
+	cached                     bool
+	path, account, graphics    string
+	images                     *bool
 }
 
 func newCommand() *cobra.Command {
@@ -102,13 +107,13 @@ func newCommand() *cobra.Command {
 	f.Bool("images", true, "include images in AI scoring (use --images=false for text only)")
 	f.StringVar(&o.graphics, "graphics", "auto", "terminal images: auto, kitty, or blocks")
 	f.BoolVar(&o.still, "no-motion", false, "disable animations and skip the demo intro")
-	f.BoolVar(&o.all, "all", false, "include accounts below thresholds")
+
 	f.BoolVar(&o.cached, "cached", false, "simulate with a saved thread, without refreshing posts or calling OpenRouter")
 	cmd.PersistentFlags().StringVar(&o.path, "config", "", "read TOML settings from this file (default ./atmobomb.toml)")
 	cmd.PersistentFlags().StringVar(&o.account, "account", "", "override the configured Bluesky handle")
 	cmd.MarkFlagsMutuallyExclusive("demo", "cached")
 	cmd.CompletionOptions.DisableDefaultCmd = true
-	for _, name := range []string{"all", "images", "graphics"} {
+	for _, name := range []string{"images", "graphics"} {
 		_ = cmd.Flags().MarkHidden(name)
 	}
 	_ = cmd.PersistentFlags().MarkHidden("account")
@@ -198,7 +203,7 @@ func (o options) runThread(parent context.Context, p policy, link string, menu *
 	defer cancel()
 	app := &application{
 		review:   review{p: p, mode: mode, owner: "@" + strings.TrimPrefix(handle, "@"), w: 80, h: 24},
-		loginDID: loginDID, still: o.still, ctx: ctx, cancel: cancel, link: link, cached: o.cached, all: o.all, started: time.Now(),
+		loginDID: loginDID, still: o.still, ctx: ctx, cancel: cancel, link: link, cached: o.cached, started: time.Now(),
 	}
 	switch o.graphics {
 	case "", "auto":

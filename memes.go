@@ -146,7 +146,7 @@ func (opt imageOptions) prepareGroups(ctx context.Context, db *sql.DB, t *thread
 	return groups
 }
 
-// Run after moderation so optional names cannot crowd out rule scoring.
+// The discovery sample uses these image descriptions.
 // Only one batch is in flight. Its full reservation must fit both budgets.
 func (opt imageOptions) nameGroups(ctx context.Context, db *sql.DB, b *meter, key string, groups []*visualGroup, progress report, feed *scanFeed) string {
 	var pending []*visualGroup

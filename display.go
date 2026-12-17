@@ -40,7 +40,7 @@ func (a *application) View() tea.View {
 	}
 	stages := []int{connect, follows, blocks, fetch, analyze}
 	labels := []string{"Connect", "Follows", "Blocks", "Thread", "Decisions", "Apply blocks"}
-	hint := "q cancel"
+	hint := "esc back   q quit"
 	if a.phase == writing {
 		stages = []int{connect, follows, blocks, apply}
 		labels[connect] = "Sign in"
@@ -55,6 +55,12 @@ func (a *application) View() tea.View {
 	var panel []string
 	add := func(line string) { panel = append(panel, ansi.Truncate(line, col, "…")) }
 	title := "Scanning replies"
+	if a.reopening != nil {
+		title = fmt.Sprintf("Updating saved thread · %d replies", len(a.reopening.t.Replies))
+		if s.stage == analyze {
+			title = "Analyzing saved thread"
+		}
+	}
 	if a.phase == writing {
 		title = "Checking protection"
 		if s.stage == apply {

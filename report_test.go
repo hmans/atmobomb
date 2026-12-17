@@ -9,7 +9,7 @@ import (
 )
 
 func TestThreadReport(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	sample := demoThread()
 	sample.Replies = append(sample.Replies, sample.Replies[0], sample.Replies[2], sample.Replies[3])
 	sample.Replies[0].Post.Record.CreatedAt = "invalid"
@@ -36,7 +36,7 @@ func TestThreadReport(t *testing.T) {
 }
 
 func TestReportFilterScope(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	a := &application{still: true, review: review{p: p, mode: modeDemo, w: 88, h: 25}}
 	a.finishScan(scanned{t: demoThread()})
 	press := func(key rune) { a.Update(tea.KeyPressMsg{Code: key}) }
@@ -99,7 +99,7 @@ func TestReportFilterScope(t *testing.T) {
 }
 
 func TestReportWithoutMemesOrMatches(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	sample := demoThread()
 	sample.Replies = sample.Replies[3:]
 	a := &application{still: true, review: review{p: p, mode: modeDemo, w: 80, h: 24}}
@@ -114,13 +114,13 @@ func TestReportWithoutMemesOrMatches(t *testing.T) {
 		t.Fatal(a.View().Content)
 	}
 	press(tea.KeyEsc)
-	if a.stats == nil || len(a.list) != 0 {
+	if a.stats == nil || len(a.list) != 2 {
 		t.Fatal(a.View().Content)
 	}
 }
 
 func TestReportBackNavigation(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	a := &application{still: true, review: review{p: p, mode: modeDemo, w: 80, h: 24}}
 	a.finishScan(scanned{t: demoThread()})
 	press := func(key rune) { a.Update(tea.KeyPressMsg{Code: key}) }

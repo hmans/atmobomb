@@ -46,7 +46,7 @@ func TestHiddenReplyRefresh(t *testing.T) {
 }
 
 func TestHiddenScoreAndLabel(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	tr := warmThread("one/a", "one/b", "two")
 	for i := range tr.Replies {
 		tr.Replies[i].Scores = map[string]float64{"death_wish": .1}
@@ -54,7 +54,7 @@ func TestHiddenScoreAndLabel(t *testing.T) {
 	tr.Replies[1].HiddenByAuthor = true
 	a := application{review: review{p: p, mode: modeDry, w: 90, h: 30}}
 	a.finishScan(scanned{t: tr})
-	if len(a.list) != 1 || len(a.selected) != 0 || a.list[0].peak != .5 || a.list[0].items[0].Post.URI != "one/b" {
+	if len(a.list) != 2 || len(a.selected) != 0 || a.list[0].peak != .5 || a.list[0].items[0].Post.URI != "one/b" {
 		t.Fatal("incorrect ranking or selection", a.list)
 	}
 	for _, width := range []int{24, 32, 55, 80, 120} {

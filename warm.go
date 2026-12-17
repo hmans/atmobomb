@@ -68,6 +68,20 @@ func (a *application) savedReview(db *sql.DB) (scanned, bool) {
 }
 
 func (a *application) startPreview(result scanned) (tea.Model, tea.Cmd) {
+	if a.cancelling {
+		return a.finishScan(result)
+	}
+	// A snapshot can predate category discovery or a change in preferences.
+	// Keep the scan animation and its live progress until scores are available.
+	if a.needsAnalysis(result.t) {
+		a.reopening = &result
+		if !a.still {
+			for _, r := range result.t.Replies {
+				a.feed.text(r.Post.Record.Text, false)
+			}
+		}
+		return a, func() tea.Msg { return a.scan() }
+	}
 	a.refreshStatus = "Checking for changes…"
 	model, cmd := a.finishScan(result)
 	if a.phase != reviewing {
@@ -88,6 +102,35 @@ func (a *application) startPreview(result scanned) (tea.Model, tea.Cmd) {
 	return a, func() tea.Msg { <-done; return update }
 }
 
+func (a *application) needsAnalysis(t thread) bool {
+	if a.key == "" || a.cached || len(t.Replies) == 0 || a.meter == nil {
+		return false
+	}
+	b := a.p.Budget
+	if b.Run == 0 || b.Day == 0 || b.Month == 0 || a.meter.read().Stop != "" {
+		return false
+	}
+	if len(t.categories) == 0 && a.p.ThemeBudget == 0 {
+		return false
+	}
+	for _, r := range t.Replies {
+		if len(r.Scores) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func (result scanned) refreshProblem(did, uri string) string {
+	if result.err != nil || result.t.Snapshot || result.s.base == "" {
+		return "Refresh failed · showing saved replies"
+	}
+	if result.s.did != did || result.t.Root.URI != uri {
+		return "Account or thread changed · restart required"
+	}
+	return ""
+}
+
 func (a *application) acceptRefresh() tea.Cmd {
 	result := a.refreshResult
 	if result == nil || a.phase != reviewing {
@@ -99,17 +142,13 @@ func (a *application) acceptRefresh() tea.Cmd {
 		return nil
 	}
 	a.refreshResult = nil
-	if result.err != nil || result.t.Snapshot || result.s.base == "" {
-		a.refreshStatus = "Refresh failed · showing saved replies"
-		return nil
-	}
-	if result.s.did != a.accountDID || result.t.Root.URI != a.root.URI {
-		a.refreshStatus = "Account or thread changed · restart required"
+	if problem := result.refreshProblem(a.accountDID, a.root.URI); problem != "" {
+		a.refreshStatus = problem
 		return nil
 	}
 	next := review{p: a.p, mode: a.mode, owner: a.owner, library: a.library, meter: a.meter,
 		w: a.w, h: a.h, mono: a.mono, native: a.native, thumbnails: &thumbnailStrip{}}
-	if err := next.loadScan(*result, a.all); err != nil {
+	if err := next.loadScan(*result, a.includeAll); err != nil {
 		a.refreshStatus = "Could not load updated review"
 		return nil
 	}
@@ -141,6 +180,8 @@ func (a *application) acceptRefresh() tea.Cmd {
 }
 
 func (m *review) restoreChoices(old review) {
+	m.manual = old.manual
+	firstDiscovery := len(old.p.categories) == 0 && len(m.p.categories) > 0
 	known, selected, safe, posts := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for i, c := range old.list {
 		known[c.did] = true
@@ -184,7 +225,8 @@ func (m *review) restoreChoices(old review) {
 		if !known[c.did] {
 			added++
 		}
-		if selected[c.did] && !c.safe {
+		firstMatch := firstDiscovery && known[c.did] && !m.manual[c.did] && c.score > 0
+		if (selected[c.did] || firstMatch) && !c.safe {
 			m.selected[i] = true
 		}
 	}

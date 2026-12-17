@@ -94,28 +94,29 @@ const (
 
 type application struct {
 	quit          bool
+	reopening     *scanned
 	refreshResult *scanned
 	refreshDone   chan struct{}
 	pulsePending  bool
 	graphics      graphics
 	cached        bool
 	review
-	phase                  phase
-	ctx                    context.Context
-	cancel                 context.CancelFunc
-	db                     *sql.DB
-	server                 sky
-	link, key, loginDID    string
-	all, still, cancelling bool
-	started, burst         time.Time
-	countdownStart         time.Time
-	remaining              int
-	radius, velocity       float64
-	progress               tracker
-	feed                   scanFeed
-	demoFeed               sync.Once
-	summary                string
-	err                    error
+	phase               phase
+	ctx                 context.Context
+	cancel              context.CancelFunc
+	db                  *sql.DB
+	server              sky
+	link, key, loginDID string
+	still, cancelling   bool
+	started, burst      time.Time
+	countdownStart      time.Time
+	remaining           int
+	radius, velocity    float64
+	progress            tracker
+	feed                scanFeed
+	demoFeed            sync.Once
+	summary             string
+	err                 error
 }
 
 func (a *application) Init() tea.Cmd {
@@ -193,11 +194,16 @@ func (a *application) analyzeThread(s sky, g graph, t thread, loader *imageLoade
 	}
 	log(fetch, 0, 0, detail)
 	groups := a.p.Images.prepareGroups(ctx, a.db, &t)
+	a.p.Images.organize(ctx, a.db, a.meter, a.key, &t, groups, log)
+	start := a.meter.read().Run
+	a.p.findThemes(ctx, db, a.meter, &t, a.key, log)
+	log(analyze, 0, 0, "Discovering categories")
+	a.p.discover(ctx, a.db, a.meter, &t, s.did, a.key, int64(a.p.ThemeBudget*dollar)-(a.meter.read().Run-start))
+	analysisPolicy := a.p
+	analysisPolicy.categories = t.categories
 	log(analyze, 0, len(replies), fmt.Sprintf("0 / %d replies", len(replies)))
-	err := a.p.analyze(ctx, db, a.meter, &t, a.key, log)
+	err := analysisPolicy.analyze(ctx, db, a.meter, &t, a.key, log)
 	if err == nil {
-		a.p.Images.organize(ctx, a.db, a.meter, a.key, &t, groups, log)
-		a.p.findThemes(ctx, db, a.meter, &t, a.key, log)
 		if a.p.Images.Enabled && a.p.Images.Similarity.Enabled && ctx.Err() == nil {
 			t.visual = &visualIndex{ctx: ctx, db: a.db, meter: a.meter, key: a.key, remaining: int64(a.p.Images.VectorBudget * dollar)}
 			status := t.visual.index(groups, log)
@@ -216,12 +222,16 @@ func (a *application) analyzeThread(s sky, g graph, t thread, loader *imageLoade
 
 func (t *thread) unprotectedReplies(protected map[string]bool) []reply {
 	protected[t.Root.Author.DID] = true
+	excluded := map[string]bool{}
 	replies := t.Replies[:0]
 	for _, r := range t.Replies {
 		if !protected[r.Post.Author.DID] {
 			replies = append(replies, r)
+		} else {
+			excluded[r.Post.Author.DID] = true
 		}
 	}
+	t.excludedAccounts = len(excluded)
 	return replies
 }
 
@@ -235,7 +245,7 @@ func (a *application) finishScan(result scanned) (tea.Model, tea.Cmd) {
 		return a, tea.Quit
 	}
 	a.server = result.s
-	if err := a.review.loadScan(result, a.all); err != nil {
+	if err := a.review.loadScan(result, true); err != nil {
 		a.err = err
 		return a, tea.Quit
 	}
@@ -248,10 +258,19 @@ func (a *application) finishScan(result scanned) (tea.Model, tea.Cmd) {
 
 func (a *review) loadScan(result scanned, all bool) error {
 	a.root = result.t.Root
+	a.discoveryStatus = result.t.discoveryStatus
+	if result.t.categories != nil {
+		a.p.categories = result.t.categories
+	}
+	if err := a.loadRatings(result.s.did); err != nil {
+		return err
+	}
 	a.themeStatus = result.t.ThemeStatus
 	a.visual = result.t.visual
 	a.gaps = result.t.Gaps
 	a.excluded = result.t.Excluded
+	a.excludedAccounts = result.t.excludedAccounts
+	a.includeAll = all
 	if result.t.Snapshot {
 		a.savedAt = time.Unix(result.t.Synced, 0).Format("02 Jan 15:04")
 	}
@@ -355,6 +374,13 @@ func (a *application) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a.startPreview(v.scanned)
 	case scanned:
 		if a.phase == scanning {
+			if saved := a.reopening; saved != nil {
+				a.reopening = nil
+				if problem := v.refreshProblem(saved.s.did, saved.t.Root.URI); problem != "" {
+					a.refreshStatus = problem
+					v = *saved
+				}
+			}
 			return a.finishScan(v)
 		}
 	case written:

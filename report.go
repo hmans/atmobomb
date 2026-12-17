@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -10,7 +11,7 @@ import (
 
 const (
 	themeSection    = "Recurring themes"
-	ruleSection     = "Rule matches"
+	categorySection = "Categories"
 	imageSection    = "Memes & images"
 	repeatedSection = "Repeated replies"
 )
@@ -22,6 +23,7 @@ type reportRow struct {
 	preview             []picture
 }
 type threadReport struct {
+	notice                 string
 	accounts               []candidate
 	rows                   []reportRow
 	replies, scored, dated int
@@ -64,9 +66,9 @@ func buildReport(p policy, accounts []candidate) *threadReport {
 			if e.Theme != nil {
 				add(themeSection, e.Theme.id, e.Theme.name, nil)
 			}
-			for _, rule := range p.Rules {
-				if v, ok := e.Scores[rule.ID]; ok && v >= rule.Threshold {
-					add(ruleSection, rule.ID, rule.Name, nil)
+			for _, cat := range p.categories {
+				if v, ok := e.Scores[cat.ID]; ok && v >= cat.Threshold {
+					add(categorySection, cat.ID, cat.Name, nil)
 				}
 			}
 			for k, pic := range e.Pictures {
@@ -93,12 +95,19 @@ func buildReport(p policy, accounts []candidate) *threadReport {
 		}
 		r.activity[bucket]++
 	}
-	for _, section := range []string{ruleSection, themeSection, imageSection, repeatedSection} {
+	for _, section := range []string{categorySection, themeSection, imageSection, repeatedSection} {
 		var rows []reportRow
 		for _, row := range groups {
-			if row.section == section && (section != repeatedSection || len(row.hits) > 1) {
-				rows = append(rows, *row)
+			if row.section != section || section == repeatedSection && len(row.hits) < 2 {
+				continue
 			}
+			// A local theme may lead to exactly the same replies as a category.
+			if section == themeSection && slices.ContainsFunc(r.rows, func(other reportRow) bool {
+				return other.section == categorySection && slices.Equal(row.hits, other.hits)
+			}) {
+				continue
+			}
+			rows = append(rows, *row)
 		}
 		sort.SliceStable(rows, func(i, j int) bool {
 			a, b := rows[i], rows[j]
@@ -110,7 +119,10 @@ func buildReport(p policy, accounts []candidate) *threadReport {
 			}
 			return a.hits[0].account < b.hits[0].account
 		})
-		r.rows = append(r.rows, rows[:min(5, len(rows))]...)
+		if section != categorySection {
+			rows = rows[:min(5, len(rows))]
+		}
+		r.rows = append(r.rows, rows...)
 	}
 	return r
 }
@@ -128,6 +140,8 @@ func (m *review) openReport() {
 
 func (m *review) reportKey(key string) {
 	switch key {
+	case "+", "-", "0":
+		m.rateCategory(key)
 	case "tab", "esc":
 		m.stats = nil
 	case "up", "k":

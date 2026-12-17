@@ -11,7 +11,7 @@ import (
 func ctrlB() tea.KeyPressMsg { return tea.KeyPressMsg{Code: 'b', Mod: tea.ModCtrl} }
 
 func TestConfirmModal(t *testing.T) {
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	m := review{p: p, mode: modeLive, w: 80, h: 24, list: p.candidates(demoThread(), false)}
 	press := func(msg tea.KeyPressMsg) { next, _ := m.Update(msg); m = next.(review) }
 	press(ctrlB())

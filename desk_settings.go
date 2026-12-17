@@ -44,25 +44,17 @@ func (m *desk) refreshSettings() {
 	if !m.lockedStill {
 		add("Animation", on(!m.o.still))
 	}
-	add("Include low scores", on(m.o.all))
+	add("Preferences", m.p.Guidance)
 	add("Analyze images", on(m.p.Images.Enabled))
 	add("Text model", m.p.Model)
 	add("Image model", m.p.Images.Model)
 	for i, b := range []float64{m.p.Budget.Run, m.p.Budget.Day, m.p.Budget.Month} {
 		add([]string{"Run limit", "Daily limit", "Monthly limit"}[i], "$"+fmt.Sprint(b))
 	}
-	for i, r := range m.p.Rules {
-		rows = append(rows, menuItem{r.Name, fmt.Sprint(r.Threshold), strconv.Itoa(i)})
-	}
 	m.page().rows = rows
 }
 
 func (m *desk) setting(row menuItem) tea.Cmd {
-	if row.value != "" {
-		i, _ := strconv.Atoi(row.value)
-		m.editLimit(row.label+" · threshold (0–1)", &m.p.Rules[i].Threshold, true)
-		return nil
-	}
 	switch row.label {
 	case "Block mode":
 		change := func() tea.Cmd { m.o.dryRun = !m.o.dryRun; m.identity(); m.home(); return nil }
@@ -112,8 +104,8 @@ func (m *desk) setting(row menuItem) tea.Cmd {
 		return m.nextFrame()
 	case "OpenRouter":
 		m.o.local = !m.o.local
-	case "Include low scores":
-		m.o.all = !m.o.all
+	case "Preferences":
+		m.ask("Moderation preferences", clean(m.p.Guidance), func(s string) tea.Cmd { m.p.Guidance = s; m.input = nil; m.refreshSettings(); return nil })
 	case "Analyze images":
 		m.p.Images.Enabled = !m.p.Images.Enabled
 	case "Text model", "Image model":
@@ -131,20 +123,20 @@ func (m *desk) setting(row menuItem) tea.Cmd {
 			return nil
 		})
 	case "Run limit":
-		m.editLimit(row.label+" · USD", &m.p.Budget.Run, false)
+		m.editLimit(row.label+" · USD", &m.p.Budget.Run)
 	case "Daily limit":
-		m.editLimit(row.label+" · USD", &m.p.Budget.Day, false)
+		m.editLimit(row.label+" · USD", &m.p.Budget.Day)
 	case "Monthly limit":
-		m.editLimit(row.label+" · USD", &m.p.Budget.Month, false)
+		m.editLimit(row.label+" · USD", &m.p.Budget.Month)
 	}
 	m.refreshSettings()
 	return nil
 }
 
-func (m *desk) editLimit(label string, value *float64, threshold bool) {
+func (m *desk) editLimit(label string, value *float64) {
 	m.ask(label, fmt.Sprint(*value), func(s string) tea.Cmd {
 		n, err := strconv.ParseFloat(s, 64)
-		if err != nil || !(n >= 0 && n <= 100000) || threshold && !(n > 0 && n <= 1) {
+		if err != nil || !(n >= 0 && n <= 100000) {
 			m.notice = "Invalid limit"
 			return nil
 		}

@@ -31,8 +31,6 @@ func TestThemeScan(t *testing.T) {
 		switch r.URL.String() {
 		case router + "models/" + embeddingModel + "/endpoints":
 			return response(200, embeddingRates)
-		case router + "models/" + memeModel + "/endpoints":
-			return response(200, memeRates)
 		case embeddingEndpoint:
 			var req struct {
 				Input      []string
@@ -51,8 +49,7 @@ func TestThemeScan(t *testing.T) {
 			}
 			raw, _ := json.Marshal(obj{"model": "text-embedding-3-small", "data": data, "usage": obj{"prompt_tokens": 50}})
 			return response(200, string(raw))
-		case memeEndpoint:
-			return response(200, fmt.Sprintf(`{"usage":{"cost":0.0001},"choices":[{"message":{"content":%q}}]}`, `{"group_1":"Water use"}`))
+
 		}
 		t.Fatal(r.URL)
 		return nil
@@ -62,7 +59,7 @@ func TestThemeScan(t *testing.T) {
 		p.findThemes(t.Context(), db, b, &sample, key, nil)
 		list := p.candidates(sample, true)
 		report := buildReport(p, list)
-		if len(report.rows) != 1 || report.rows[0].label != "Water use" || len(report.rows[0].hits) != 3 {
+		if len(report.rows) != 1 || !strings.Contains(report.rows[0].label, "water") || len(report.rows[0].hits) != 3 {
 			t.Fatal(report.rows, sample.ThemeStatus)
 		}
 		m := review{stats: report}
@@ -76,7 +73,7 @@ func TestThemeScan(t *testing.T) {
 			}
 		}
 	}
-	if calls != 4 || b.read().Run != 101000 || b.read().Held != 0 || b.read().Images != 0 {
+	if calls != 2 || b.read().Run != 1000 || b.read().Held != 0 || b.read().Images != 0 {
 		t.Fatal(calls, b.read())
 	}
 }

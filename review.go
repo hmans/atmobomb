@@ -10,6 +10,10 @@ import (
 )
 
 type review struct {
+	manual                        map[string]bool // Accounts explicitly toggled with Space.
+	discoveryStatus               string
+	includeAll                    bool
+	excludedAccounts              int
 	plan                          *simulation
 	refreshStatus                 string
 	visual                        *visualIndex
@@ -58,6 +62,14 @@ func (m *review) toggle(i int) {
 		m.flash("Safe accounts cannot be selected")
 		return
 	}
+	if m.manual == nil {
+		m.manual = map[string]bool{}
+	}
+	m.manual[m.list[i].did] = true
+	m.flipSelection(i)
+}
+
+func (m *review) flipSelection(i int) {
 	if m.selected[i] {
 		delete(m.selected, i)
 		return
@@ -157,6 +169,9 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if m.stats != nil {
+			if k.Text == "+" || k.Text == "-" {
+				key = k.Text
+			}
 			m.reportKey(key)
 			return m, nil
 		}
@@ -182,6 +197,10 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.detail = false
 			m.feedback = ""
 			m.focusMeme()
+			return m, nil
+		}
+		if key == "a" && m.filter == nil && !m.showMemes && !m.pictureView {
+			m.toggleAllAccounts()
 			return m, nil
 		}
 		if len(m.list) == 0 && !m.showMemes {
@@ -266,4 +285,52 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (p post) link() string {
 	return "https://bsky.app/profile/" + url.PathEscape(p.Author.DID) + "/post/" + url.PathEscape(p.URI[strings.LastIndex(p.URI, "/")+1:])
+}
+
+// Keep manual picks visible in both views. Remap by DID because merging
+// lower scores into the ranked list changes the indices used by Ctrl+B.
+func (m *review) toggleAllAccounts() {
+	if !m.includeAll && len(m.hidden) == 0 {
+		return
+	}
+	m.includeAll = !m.includeAll
+	var current string
+	if len(m.list) > 0 {
+		current = m.list[m.pos].did
+	}
+	picked := map[string]bool{}
+	for i, on := range m.selected {
+		if on {
+			picked[m.list[i].did] = true
+		}
+	}
+	accounts := append(m.list, m.hidden...)
+	m.list = nil
+	m.hidden = nil
+	for _, c := range accounts {
+		if m.includeAll || c.label != "" || picked[c.did] || c.safe {
+			m.list = append(m.list, c)
+		} else {
+			m.hidden = append(m.hidden, c)
+		}
+	}
+	rankAccounts(m.list)
+	m.selected = map[int]bool{}
+	m.pos = 0
+	for i, c := range m.list {
+		if picked[c.did] && !c.safe {
+			m.selected[i] = true
+		}
+		if c.did == current {
+			m.pos = i
+		}
+	}
+	if len(m.list) == 0 || m.list[m.pos].did != current {
+		m.detail = false
+		m.item = 0
+		m.scroll = 0
+	}
+	m.groupPos, m.member = 0, 0
+	m.indexMemes(m.memeStatus)
+	m.feedback = ""
 }

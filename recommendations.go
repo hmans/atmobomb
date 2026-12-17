@@ -8,7 +8,7 @@ import (
 
 type finding struct {
 	label     string
-	score     float64 // Only reply rules carry moderation scores.
+	score     float64 // Confidence of a BAD category match.
 	preferred bool
 	frequency int
 	image     int
@@ -53,7 +53,7 @@ func (e evidence) summary() string {
 		return e.ignored
 	}
 	if len(labels) == 0 {
-		return "No rule matched"
+		return "No category matched"
 	}
 	return strings.Join(labels, " / ")
 }
@@ -86,17 +86,25 @@ func (p policy) memeRule(pic picture) memeRule {
 
 func (p policy) evaluate(r reply, counts map[string]int) evidence {
 	e := evidence{reply: r}
-	for _, rule := range p.Rules {
-		v, ok := r.Scores[rule.ID]
+	for _, cat := range p.categories {
+		v, ok := r.Scores[cat.ID]
 		if !ok {
 			continue
 		}
-		e.peak = max(e.peak, v)
+		if cat.Rating == "bad" {
+			e.peak = max(e.peak, v)
+		}
 		e.scored = true
-		if v >= rule.Threshold {
-			title := strings.TrimSpace(rule.Name)
+		if v >= cat.Threshold {
+			title := strings.TrimSpace(cat.Name)
 			label := fmt.Sprintf("%s %.0f%%", title, 100*v)
-			e.reasons = append(e.reasons, finding{label: label, score: v})
+			f := finding{label: label}
+			if cat.Rating == "bad" {
+				f.score = v
+			} else if cat.Rating == "good" {
+				f.label = "GOOD · " + label
+			}
+			e.reasons = append(e.reasons, f)
 		}
 	}
 	for i, pic := range r.Pictures {
@@ -133,7 +141,7 @@ func (p policy) evaluate(r reply, counts map[string]int) evidence {
 const hiddenReplyFloor = 0.50
 const hiddenReplyReason = "Hidden by thread author"
 
-// Combine display scores without changing rule matches or preselection.
+// Combine display scores without changing category matches or preselection.
 func (c *candidate) updatePeak() {
 	c.peak, c.scored, c.hasHiddenReply = 0, false, false
 	for _, e := range c.items {
@@ -197,20 +205,7 @@ func (p policy) candidates(t thread, all bool) []candidate {
 	}
 	var list []candidate
 	for _, c := range accounts {
-		sort.SliceStable(c.items, func(i, j int) bool {
-			a, b := c.items[i], c.items[j]
-			if a.primary().before(b.primary()) {
-				return true
-			}
-			if b.primary().before(a.primary()) {
-				return false
-			}
-			if a.HiddenByAuthor != b.HiddenByAuthor {
-				return a.HiddenByAuthor
-			}
-			return a.peak > b.peak
-		})
-		c.summarize()
+		c.rankReplies()
 		if c.label != "" || all {
 			list = append(list, *c)
 		}
@@ -231,4 +226,21 @@ func rankAccounts(list []candidate) {
 		}
 		return a.preferred && !b.preferred
 	})
+}
+
+func (c *candidate) rankReplies() {
+	sort.SliceStable(c.items, func(i, j int) bool {
+		a, b := c.items[i], c.items[j]
+		if a.primary().before(b.primary()) {
+			return true
+		}
+		if b.primary().before(a.primary()) {
+			return false
+		}
+		if a.HiddenByAuthor != b.HiddenByAuthor {
+			return a.HiddenByAuthor
+		}
+		return a.peak > b.peak
+	})
+	c.summarize()
 }

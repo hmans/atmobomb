@@ -10,7 +10,7 @@ import (
 
 func TestSafeAccount(t *testing.T) {
 	db := testDB(t)
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	m := review{accountDID: "did:me", library: db, p: p, list: p.candidates(demoThread(), false), mode: modeDry, w: 96, h: 24, pos: 2}
 	m.indexMemes("")
 	m.toggle(2)

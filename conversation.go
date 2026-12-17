@@ -154,13 +154,13 @@ func (m review) detailLines(w, height int) []string {
 	}
 	if r.scored {
 		var scores []string
-		for _, rule := range m.p.Rules {
-			if v, ok := r.Scores[rule.ID]; ok {
-				scores = append(scores, fmt.Sprintf("%s %.1f%%  (threshold %.1f%%)", rule.Name, v*100, rule.Threshold*100))
+		for _, cat := range m.p.categories {
+			if v, ok := r.Scores[cat.ID]; ok {
+				scores = append(scores, fmt.Sprintf("%s %.1f%%  (threshold %.1f%%)", strings.ToUpper(cat.Rating)+" · "+cat.Name, v*100, cat.Threshold*100))
 			}
 		}
 		if len(scores) > 0 {
-			section("Rules for the whole reply", strings.Join(scores, "\n"))
+			section("Category scores", strings.Join(scores, "\n"))
 		}
 	}
 	if m.mode != modeDemo {

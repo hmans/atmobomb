@@ -49,6 +49,13 @@ func (m review) rosterHeader() []string {
 	if m.refreshStatus != "" {
 		note = strings.TrimPrefix(note+" · "+m.refreshStatus, " · ")
 	}
+	if m.discoveryStatus != "" && !m.showMemes {
+		status := strings.TrimPrefix(note+" · "+m.discoveryStatus, " · ")
+		if ansi.StringWidth(status) > m.width() && m.savedAt != "" {
+			status = strings.TrimPrefix(m.refreshStatus+" · "+m.discoveryStatus, " · ")
+		}
+		note = status
+	}
 	if m.meter != nil {
 		if stop := m.meter.read().Stop; stop != "" {
 			note = stop + " · $ budget"
@@ -161,10 +168,7 @@ func (m review) accountHeight(h int) int {
 
 func (m review) reviewPanels(w, h int) []string {
 	top := m.accountHeight(h)
-	title := "Accounts"
-	if m.filter != nil {
-		title = fmt.Sprintf("Filtered · %d · %s", len(m.list), m.filter.row.label)
-	}
+	title := m.accountsTitle()
 	rows := panel(title, w, top, m.accountRows(top-2, w-4))
 	if !m.detail {
 		return rows
@@ -200,6 +204,27 @@ func (m *review) scrollDetails(down bool) {
 	}
 }
 
+// A rounded BAD score can look like a match even when it falls just
+// short. Show its source instead of an unrelated GOOD category.
+func (m review) scoreHint(row candidate) string {
+	if row.safe || row.suggested() || row.peak < .5 || row.hasHiddenReply && row.peak == hiddenReplyFloor {
+		return ""
+	}
+	for _, e := range row.items {
+		if e.peak == row.peak {
+			for _, cat := range m.p.categories {
+				if cat.Rating == "bad" && e.Scores[cat.ID] == row.peak && row.peak < cat.Threshold {
+					return fmt.Sprintf("Below %.0f%% · %s", cat.Threshold*100, cat.Name)
+				}
+			}
+		}
+		if b := strongestBad(e.Pictures, nil); b != nil && float64(b.score) == row.peak {
+			return "Similar image · " + b.title
+		}
+	}
+	return ""
+}
+
 func (m review) accountRows(height, w int) []string {
 	start := max(0, min(m.pos-height/2, len(m.list)-height))
 	var rows []string
@@ -207,6 +232,13 @@ func (m review) accountRows(height, w int) []string {
 		row := m.list[i]
 		if row.score > 0 {
 			row.reason = strings.TrimSuffix(row.reason, fmt.Sprintf(" %.0f%%", row.score*100))
+		} else if m.filter == nil {
+			if hint := m.scoreHint(row); hint != "" {
+				row.reason, row.extra = hint, row.extra+1
+				if row.label == "" {
+					row.extra = 0
+				}
+			}
 		}
 		if m.filter != nil {
 			match := m.filter.row
@@ -295,11 +327,34 @@ func (m review) View() tea.View {
 		rows = m.memePanel(w)
 	default:
 		if len(m.list) == 0 {
-			rows = m.footer(append(m.rosterHeader(), "", "No accounts to review."), m.navigationHint()+"  q quit")
+			message := "No accounts to review."
+			if len(m.hidden) > 0 {
+				message = fmt.Sprintf("No matches. Press a to show all %d eligible accounts.", len(m.hidden))
+			}
+			rows = m.rosterHeader()
+			body := strings.Split(ansi.Wrap(message, w-4, ""), "\n")
+			rows = append(rows, panel(m.accountsTitle(), w, m.h-len(rows)-1, body)...)
+			rows = append(rows, m.navigationHint()+"  esc menu  q quit")
 		} else {
 			rows = m.roster(w)
 		}
 	}
 
 	return m.screen(rows)
+}
+
+func (m review) accountsTitle() string {
+	title := "Accounts"
+	if len(m.hidden) > 0 {
+		title += fmt.Sprintf("  %d/%d · a show all", len(m.list), len(m.list)+len(m.hidden))
+	} else if m.includeAll {
+		title += fmt.Sprintf("  %d · a matches", len(m.list))
+	}
+	if m.excludedAccounts > 0 {
+		title += fmt.Sprintf(" · %d excluded", m.excludedAccounts)
+	}
+	if m.filter != nil {
+		title = fmt.Sprintf("Filtered · %d · %s", len(m.list), m.filter.row.label)
+	}
+	return title
 }

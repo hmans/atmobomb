@@ -70,8 +70,8 @@ func TestLockedModeAndSettings(t *testing.T) {
 	m.key("ctrl+u", "")
 	m.edit("", "0.45")
 	m.key("enter", "")
-	if m.input != nil || m.p.Rules[len(p.Rules)-1].Threshold != .45 {
-		t.Fatal("threshold")
+	if m.input != nil || m.p.Budget.Month != .45 {
+		t.Fatal("monthly limit")
 	}
 }
 func TestDeskGeometryAndDemo(t *testing.T) {

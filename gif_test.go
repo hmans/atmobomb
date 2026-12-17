@@ -60,7 +60,7 @@ func TestGIFStoryboardAndCache(t *testing.T) {
 	defer db.Close()
 	libraryDB := testDB(t)
 	ctx := t.Context()
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	p.Images.MaxDimension = 300
 	fixture := demoGIF()
 	raw := fixture.clip.raw
@@ -123,7 +123,7 @@ func TestGIFFallback(t *testing.T) {
 		}
 	}
 	db := testDB(t)
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	p.Images.Cache = false
 	pic := demoPicture()
 	mock(t, func(r *http.Request) *http.Response {
@@ -183,7 +183,7 @@ func TestGIFDecisionUsesOneStoryboard(t *testing.T) {
 	if _, err := db.Exec(cacheSchema); err != nil {
 		t.Fatal(err)
 	}
-	p, _ := embeddedPolicy()
+	p, _ := samplePolicy()
 	p.Images.Model = "liquid/d1.3"
 	b := testMeter(t, db, p.Budget)
 	pic := demoGIF()

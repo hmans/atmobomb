@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 func warmThread(ids ...string) thread {
@@ -63,7 +65,7 @@ func TestSavedReviewIsLocalAndScoped(t *testing.T) {
 }
 
 func TestRefreshPreservesReviewAndGuardsLive(t *testing.T) {
-	a := application{all: true, still: true, review: review{mode: modeLive, w: 120, h: 40}}
+	a := application{still: true, review: review{mode: modeLive, w: 120, h: 40}}
 	saved := warmThread("a", "b/1", "b/2", "c")
 	saved.Snapshot = true
 	a.finishScan(scanned{s: sky{did: "me"}, t: saved})
@@ -108,7 +110,7 @@ func TestRefreshPreservesReviewAndGuardsLive(t *testing.T) {
 }
 
 func TestRefreshKeepsReportFilter(t *testing.T) {
-	a := application{all: true, still: true, review: review{mode: modeDry, w: 110, h: 38}}
+	a := application{still: true, review: review{mode: modeDry, w: 110, h: 38}}
 	repeated := func(ids ...string) thread {
 		tr := warmThread(ids...)
 		for i := range tr.Replies {
@@ -129,5 +131,94 @@ func TestRefreshKeepsReportFilter(t *testing.T) {
 	a.returnToReport()
 	if a.stats == nil || len(a.stats.rows[0].hits) != 3 {
 		t.Fatal("stale report")
+	}
+}
+
+func TestShowAllAccounts(t *testing.T) {
+	p, _ := samplePolicy()
+	a := application{still: true, review: review{p: p, w: 100, h: 25, mode: modeDry}}
+	saved := warmThread("blocked/1", "blocked/2", "root", "follow", "safe", "one/1", "one/2", "two", "three")
+	saved.Replies = saved.unprotectedReplies(map[string]bool{"did:blocked": true, "did:follow": true, "did:safe": true})
+	saved.Snapshot = true
+	a.finishScan(scanned{s: sky{did: "me"}, t: saved})
+	if len(a.list) != 3 || len(a.selected) != 0 {
+		t.Fatal("expected all eligible accounts by default")
+	}
+	a.toggleAllAccounts()
+	if len(a.list) != 0 || len(a.hidden) != 3 || !strings.Contains(a.View().Content, "0/3 · a show all · 4 excluded") {
+		t.Fatal(a.View().Content)
+	}
+	press := func(key rune) { a.Update(tea.KeyPressMsg{Code: key}) }
+	press('a')
+	if len(a.list) != 3 || len(a.selected) != 0 || len(a.list[0].items) != 2 {
+		t.Fatal("unexpected expansion")
+	}
+	press(tea.KeyDown)
+	press(tea.KeySpace)
+	picked := a.list[a.pos].did
+	fresh := warmThread("one/1", "one/2", "two", "three", "new")
+	fresh.Replies[4].Scores = map[string]float64{p.categories[0].ID: 1}
+	a.Update(refreshed{scanned{s: sky{did: "me", base: "verified"}, t: fresh}})
+	if len(a.list) != 4 || a.list[a.pos].did != picked || !a.selected[a.pos] || len(a.selected) != 1 {
+		t.Fatal("lost scope or selection on refresh")
+	}
+	press('a')
+	if len(a.list) != 2 || len(a.hidden) != 2 || !a.selected[a.pos] || a.list[a.pos].did != picked {
+		t.Fatal("lost manual pick")
+	}
+	a.confirmSelection()
+	if len(a.ids()) != 1 || a.ids()[0] != picked {
+		t.Fatal("wrong confirmation", a.ids())
+	}
+}
+
+func TestReopenWithoutScores(t *testing.T) {
+	p, _ := embeddedPolicy()
+	tr := warmThread("one", "two")
+	tr.Snapshot = true
+	for _, fail := range []bool{false, true} {
+		a := application{started: time.Now(), key: "fake", review: review{p: p, w: 100, h: 32, mode: modeLive, meter: &meter{}}}
+		saved := scanned{s: sky{did: "me"}, t: tr}
+		_, cmd := a.update(preview{saved})
+		if cmd == nil || a.phase != scanning || a.reopening == nil {
+			t.Fatal("expected foreground refresh")
+		}
+		a.progress.record(analyze, 1, 2, "1 / 2 replies")
+		screen := a.View().Content
+		if !strings.Contains(screen, "Analyzing saved thread") || !strings.Contains(screen, "50%") || strings.Contains(screen, "Unclassified") {
+			t.Fatal(screen)
+		}
+		if fail {
+			a.update(scanned{err: errors.New("offline")})
+			if a.server.base != "" || a.refreshStatus == "" {
+				t.Fatal("unsafe fallback")
+			}
+		} else {
+			fresh := warmThread("one", "two")
+			fresh.categories = demoCategories()
+			fresh.Replies[0].Scores = map[string]float64{"death_wish": .95}
+			if a.needsAnalysis(fresh) {
+				t.Fatal("usable scores should open immediately")
+			}
+			a.update(scanned{s: sky{did: "me", base: "verified"}, t: fresh})
+			if len(a.selected) != 1 || a.server.base == "" {
+				t.Fatal("lost recommendations")
+			}
+		}
+		if a.phase != reviewing || a.reopening != nil || len(a.list) != 2 {
+			t.Fatal(a.phase)
+		}
+		a.key = ""
+		if a.needsAnalysis(tr) {
+			t.Fatal("offline review should open immediately")
+		}
+	}
+}
+
+func TestSavedPreviewShowsCachedCategories(t *testing.T) {
+	m := review{w: 64, h: 24, savedAt: "17 Dec 21:48", refreshStatus: "Checking for changes…", discoveryStatus: "8 cached categories"}
+	rows := strings.Join(m.rosterHeader(), " ")
+	if !strings.Contains(rows, m.refreshStatus) || !strings.Contains(rows, m.discoveryStatus) {
+		t.Fatal(rows)
 	}
 }

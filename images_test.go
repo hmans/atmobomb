@@ -11,7 +11,7 @@ import (
 )
 
 func TestImageReview(t *testing.T) {
-	p, err := embeddedPolicy()
+	p, err := samplePolicy()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestBudgetConfig(t *testing.T) {
 }
 
 func TestImageLabelAndRuleScores(t *testing.T) {
-	p, err := embeddedPolicy()
+	p, err := samplePolicy()
 	if err != nil {
 		t.Fatal(err)
 	}

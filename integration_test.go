@@ -108,6 +108,8 @@ func TestOpenRouter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.discover(ctx, ledger, b, &sample, "integration", key, int64(p.ThemeBudget*dollar))
+	p.categories = sample.categories
 	if sample.Replies[0].Scores, err = p.decide(ctx, db, b, key, sample.Root.Record.Text, sample.Replies[0]); err != nil {
 		t.Fatal(err)
 	}

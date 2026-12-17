@@ -242,17 +242,20 @@ type reply struct {
 }
 
 type thread struct {
-	visual      *visualIndex
-	ThemeStatus string
-	feed        *scanFeed
-	MemeStatus  string
-	Snapshot    bool
-	Synced      int64
-	Root        post
-	Replies     []reply
-	Gaps        int
-	Excluded    int
-	Cached      int
+	categories       []category
+	discoveryStatus  string
+	excludedAccounts int
+	visual           *visualIndex
+	ThemeStatus      string
+	feed             *scanFeed
+	MemeStatus       string
+	Snapshot         bool
+	Synced           int64
+	Root             post
+	Replies          []reply
+	Gaps             int
+	Excluded         int
+	Cached           int
 }
 
 func threadURI(ctx context.Context, link string) (string, error) {

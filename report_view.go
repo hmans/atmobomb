@@ -23,7 +23,9 @@ func (m review) reportPanel(w int) []string {
 		coverage = fmt.Sprintf("%d loaded · %d excluded · ", r.replies+m.excluded, m.excluded) + coverage
 	}
 	lines = append(lines, muted.Render(coverage))
-	if m.themeStatus != "" && height >= 10 {
+	if m.discoveryStatus != "" && height >= 10 {
+		lines = append(lines, muted.Render(m.discoveryStatus))
+	} else if m.themeStatus != "" && height >= 10 {
 		lines = append(lines, muted.Render(m.themeStatus))
 	}
 	if height >= 10 && width >= 60 && r.dated > 0 {
@@ -61,8 +63,25 @@ func (m review) reportPanel(w int) []string {
 		name := "  " + fit(row.label, width-barWidth-10)
 		style := gold
 		switch section {
-		case ruleSection:
-			style = accent
+		case categorySection:
+			badge := muted.Render("  —  ")
+			for _, c := range m.p.categories {
+				if c.ID != row.key {
+					continue
+				}
+				if c.Rating == "bad" {
+					badge = badRating + "  "
+					style = accent
+				} else if c.Rating == "good" {
+					badge = mint.Render("GOOD ")
+					style = mint
+				}
+			}
+			name = "  " + fit(row.label, width-barWidth-15)
+			if i == m.reportPos {
+				name = focus.Render("❯ " + name[2:])
+			}
+			name += badge
 		case themeSection:
 			style = radium
 		case imageSection:
@@ -70,7 +89,9 @@ func (m review) reportPanel(w int) []string {
 		}
 		if i == m.reportPos {
 			cursor = len(chart)
-			name = focus.Render("❯ " + name[2:])
+			if section != categorySection {
+				name = focus.Render("❯ " + name[2:])
+			}
 		}
 		bar := style.Render(strings.Repeat("█", fill)) + muted.Render(strings.Repeat("─", barWidth-fill))
 		chart = append(chart, name+" "+bar+fmt.Sprintf("%7d", count))
@@ -108,9 +129,21 @@ func (m review) reportPanel(w int) []string {
 			hit := row.hits[0]
 			c := r.accounts[hit.account]
 			text := c.items[hit.item].Post.Record.Text
+			if row.section == categorySection {
+				preview = []string{ruleLine(width)}
+				for _, cat := range m.p.categories {
+					if cat.ID == row.key {
+						preview = append(preview, postExcerpt(cat.Instructions, width, 2)...)
+						break
+					}
+				}
+			}
 			if strings.TrimSpace(text) != "" {
-				preview = []string{ruleLine(width), gold.Render("Sample  @" + clean(c.handle))}
-				preview = append(preview, postExcerpt(text, width, h-1)...)
+				if len(preview) == 0 {
+					preview = []string{ruleLine(width)}
+				}
+				preview = append(preview, gold.Render("Sample  @"+clean(c.handle)))
+				preview = append(preview, postExcerpt(text, width, h+1-len(preview))...)
 				for len(preview) < h+1 {
 					preview = append(preview, "")
 				}
@@ -138,5 +171,15 @@ func (m review) reportPanel(w int) []string {
 	if width >= 50 {
 		hint += "   ? help   q quit"
 	}
-	return append(rows, mint.Render(hint), "tab / esc accounts")
+	actions := "tab / esc accounts"
+	if len(r.rows) > 0 && r.rows[m.reportPos].section == categorySection {
+		actions = "+ good  - bad  0 neutral  esc accounts"
+		if w < 40 {
+			actions = "+good -bad 0 neutral esc"
+		}
+		if r.notice != "" && w >= 60 {
+			actions += "   " + r.notice
+		}
+	}
+	return append(rows, mint.Render(hint), actions)
 }
