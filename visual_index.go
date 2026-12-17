@@ -12,7 +12,7 @@ import (
 
 const (
 	visualModel    = "google/gemini-embedding-2"
-	visualProvider = "google-vertex/global"
+	visualProvider = "google-ai-studio"
 	visualDims     = 768
 	visualPrice    = 450
 	queryPrice     = 200

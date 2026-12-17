@@ -9,7 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-const visualRates = `{"data":{"endpoints":[{"tag":"google-vertex/global","context_length":8192,"pricing":{"prompt":"0.0000002","image":"0.00000045","completion":"0","audio":"0.0000065","discount":0}}]}}`
+const visualRates = `{"data":{"endpoints":[{"tag":"google-ai-studio","context_length":8192,"pricing":{"prompt":"0.0000002","image":"0.00000045","completion":"0","audio":"0.0000065","discount":0}}]}}`
 
 func visualTestVector(i int) []float32 {
 	x := make([]float32, visualDims)

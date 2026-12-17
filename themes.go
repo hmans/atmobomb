@@ -35,12 +35,12 @@ func groupThemes(ctx context.Context, texts []*themeText) []*themeGroup {
 		if t.vector == nil {
 			continue
 		}
-		best := float32(.77)
+		best := float32(.52)
 		var match *themeGroup
 		for _, g := range groups {
 			anchor := g.members[0].vector
 			dot := cosine(t.vector, anchor)
-			if dot > best {
+			if dot > best && coherentTheme(t, g) {
 				best, match = dot, g
 			}
 		}
@@ -177,4 +177,15 @@ func nameThemes(ctx context.Context, db *sql.DB, b *meter, key string, groups []
 		g.label.name = label
 		_, _ = db.ExecContext(ctx, "INSERT OR REPLACE INTO theme_names VALUES(?,?)", g.label.id, label)
 	}
+}
+
+// Require agreement with other members too. A generic anchor alone
+// should not pull unrelated replies into the same group.
+func coherentTheme(t *themeText, g *themeGroup) bool {
+	for _, other := range g.members[1:] {
+		if cosine(t.vector, other.vector) < .50 {
+			return false
+		}
+	}
+	return true
 }

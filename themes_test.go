@@ -49,7 +49,7 @@ func TestThemeScan(t *testing.T) {
 				v[i+1] = 1
 				data = append(data, obj{"embedding": v, "index": i})
 			}
-			raw, _ := json.Marshal(obj{"model": embeddingModel, "data": data, "usage": obj{"prompt_tokens": 50}})
+			raw, _ := json.Marshal(obj{"model": "text-embedding-3-small", "data": data, "usage": obj{"prompt_tokens": 50}})
 			return response(200, string(raw))
 		case memeEndpoint:
 			return response(200, fmt.Sprintf(`{"usage":{"cost":0.0001},"choices":[{"message":{"content":%q}}]}`, `{"group_1":"Water use"}`))
@@ -144,5 +144,23 @@ func TestFixedThemeAnchor(t *testing.T) {
 	texts[2].replies[0].Post.Author.DID = "1"
 	if len(groupThemes(t.Context(), texts)) != 0 {
 		t.Fatal("counted the same author twice")
+	}
+}
+
+func TestThemeMembersMustAgree(t *testing.T) {
+	// Both replies resemble the anchor but point in opposite directions
+	// on the second axis. Only the coherent set should become a theme.
+	var texts []*themeText
+	for i, v := range [][]float32{{1, 0}, {.6, .8}, {.6, -.8}} {
+		r := &reply{}
+		r.Post.Author.DID = fmt.Sprint(i)
+		texts = append(texts, &themeText{text: fmt.Sprint(i), vector: v, replies: []*reply{r}})
+	}
+	if len(groupThemes(t.Context(), texts)) != 0 {
+		t.Fatal("unrelated members joined a broad theme")
+	}
+	texts[2].vector = []float32{.8, .6}
+	if len(groupThemes(t.Context(), texts)) != 1 {
+		t.Fatal("missed coherent theme")
 	}
 }

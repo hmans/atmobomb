@@ -165,7 +165,10 @@ func requestVectors(ctx context.Context, b *meter, key string, body obj, count, 
 	if err != nil {
 		return nil, err
 	}
-	if res.Model != body["model"] || len(res.Data) != count {
+	// OpenRouter can return the provider's short model ID.
+	model := body["model"].(string)
+	_, short, _ := strings.Cut(model, "/")
+	if (res.Model != model && res.Model != short) || len(res.Data) != count {
 		return nil, fmt.Errorf("incomplete embeddings")
 	}
 	vectors := make([][]float32, count)
