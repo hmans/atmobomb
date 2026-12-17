@@ -69,7 +69,7 @@ type written struct {
 type pulse struct{}
 
 func heartbeat() tea.Cmd {
-	return tea.Tick(125*time.Millisecond, func(time.Time) tea.Msg { return pulse{} })
+	return tea.Tick(time.Second/15, func(time.Time) tea.Msg { return pulse{} })
 }
 
 type frame time.Time
@@ -80,8 +80,8 @@ type phase uint8
 
 const (
 	scanning phase = iota
-	revealing
 	reviewing
+	countdown
 	writing
 	complete
 )
@@ -104,6 +104,8 @@ type application struct {
 	link, key              string
 	all, still, cancelling bool
 	started, burst         time.Time
+	countdownStart         time.Time
+	remaining              int
 	radius, velocity       float64
 	progress               tracker
 	summary                string
@@ -175,7 +177,7 @@ func (a *application) scan() tea.Msg {
 	return scanned{s, t, err}
 }
 
-func (a *application) finishScan(result scanned, skip bool) (tea.Model, tea.Cmd) {
+func (a *application) finishScan(result scanned) (tea.Model, tea.Cmd) {
 	if a.cancelling {
 		a.summary = "Scan cancelled. No changes."
 		return a, tea.Quit
@@ -205,12 +207,7 @@ func (a *application) finishScan(result scanned, skip bool) (tea.Model, tea.Cmd)
 		a.summary = fmt.Sprintf("No candidates. %d thread gaps.", a.gaps)
 		return a, tea.Quit
 	}
-	if skip || a.still {
-		return a.startReview()
-	}
-	a.phase = revealing
-	a.burst = time.Now()
-	return a, nil
+	return a.startReview()
 }
 
 func (a *application) demo(elapsed time.Duration) {
@@ -235,6 +232,13 @@ func (a *application) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.refreshPhoto()
 		}
 	}
+	if _, ok := msg.(pulse); ok && (a.phase == reviewing || a.phase == countdown) {
+		a.beat++
+		return a, heartbeat()
+	}
+	if a.phase == countdown {
+		return a.updateCountdown(msg)
+	}
 	if a.phase == reviewing {
 		return a.updateReview(msg)
 	}
@@ -243,7 +247,7 @@ func (a *application) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.w, a.h = v.Width, v.Height
 	case scanned:
 		if a.phase == scanning {
-			return a.finishScan(v, false)
+			return a.finishScan(v)
 		}
 	case written:
 		if a.phase == writing {
@@ -269,15 +273,60 @@ func (a *application) startReview() (tea.Model, tea.Cmd) {
 }
 
 func (a *application) updateReview(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if _, ok := msg.(pulse); ok {
-		a.beat++
-		return a, heartbeat()
-	}
 	next, cmd := a.review.Update(msg)
 	a.review = next.(review)
 	if !a.approved {
 		return a, cmd
 	}
+	a.approved = false
+	a.phase = countdown
+	a.countdownStart = time.Now()
+	a.remaining = 3
+	return a, countSecond(a.countdownStart)
+}
+
+type countdownTick struct{ start time.Time }
+
+func countSecond(start time.Time) tea.Cmd {
+	return tea.Tick(time.Second, func(time.Time) tea.Msg { return countdownTick{start} })
+}
+
+func (a *application) updateCountdown(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var exit tea.Cmd
+	switch v := msg.(type) {
+	case tea.KeyPressMsg:
+		switch v.String() {
+		case "ctrl+c", "q":
+			exit = tea.Quit
+		case "esc":
+		default:
+			return a, nil
+		}
+	case tea.WindowSizeMsg:
+		a.w, a.h = v.Width, v.Height
+		if !a.tooSmall() {
+			return a, nil
+		}
+	case countdownTick:
+		if v.start != a.countdownStart {
+			return a, nil
+		}
+		a.remaining--
+		if a.remaining > 0 {
+			return a, countSecond(a.countdownStart)
+		}
+		return a.applySelection()
+	default:
+		return a, nil
+	}
+	a.phase = reviewing
+	a.pending = nil
+	a.typed = ""
+	a.flash("Countdown cancelled")
+	return a, exit
+}
+
+func (a *application) applySelection() (tea.Model, tea.Cmd) {
 	ids := a.ids()
 	if a.mode != modeLive {
 		a.summary = fmt.Sprintf("%d selected · no changes", len(ids))
@@ -313,7 +362,7 @@ func (a *application) processKey(key string) (tea.Model, tea.Cmd) {
 		if a.phase == writing && key != "ctrl+c" {
 			return a, nil
 		}
-		if a.phase == revealing || a.mode == modeDemo {
+		if a.mode == modeDemo {
 			a.summary = "No changes."
 			return a, tea.Quit
 		}
@@ -321,11 +370,8 @@ func (a *application) processKey(key string) (tea.Model, tea.Cmd) {
 		a.cancel()
 		a.cancelling = true
 	case "enter", "space", " ":
-		if a.phase == revealing {
-			return a.startReview()
-		}
 		if a.phase == scanning && a.mode == modeDemo {
-			return a.finishScan(scanned{t: demoThread()}, true)
+			return a.finishScan(scanned{t: demoThread()})
 		}
 	}
 	return a, nil
@@ -333,38 +379,42 @@ func (a *application) processKey(key string) (tea.Model, tea.Cmd) {
 
 func (a *application) animate(now time.Time) (tea.Model, tea.Cmd) {
 	switch a.phase {
-	case revealing, complete:
+	case complete:
 		age := now.Sub(a.burst)
+		if a.burst.IsZero() {
+			return a, tea.Quit
+		}
 		if age.Seconds() >= windup {
 			a.radius, a.velocity = shock.Update(a.radius, a.velocity, 1)
 		}
-		if a.phase == revealing && age >= 1450*time.Millisecond {
-			return a.startReview()
-		}
-		if a.phase == complete && age >= 1850*time.Millisecond {
+		if age >= 1850*time.Millisecond {
 			return a, tea.Quit
 		}
+	case writing: // Keep the protection and write progress moving.
 	case scanning:
 		if a.mode == modeDemo {
 			elapsed := now.Sub(a.started)
 			a.demo(elapsed)
 			if elapsed >= 3950*time.Millisecond || a.still {
-				_, cmd := a.finishScan(scanned{t: demoThread()}, false)
-				if cmd != nil || a.phase == reviewing {
-					return a, cmd
-				}
+				return a.finishScan(scanned{t: demoThread()})
 			}
 		}
+	default:
+		return a, nil
 	}
 	return a, tick()
 }
 
 func (a *application) finale() (tea.Model, tea.Cmd) {
 	a.phase = complete
-	if a.still {
+	if a.still || a.mode == modeDry {
 		return a, tea.Quit
 	}
 	a.burst = time.Now()
 	a.radius, a.velocity = 0, 0
+	// The live write already has a frame timer in flight.
+	if a.mode == modeLive {
+		return a, nil
+	}
 	return a, tick()
 }

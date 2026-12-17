@@ -30,7 +30,7 @@ action = "suggest"
 	}
 	sample.Replies[2].Scores = map[string]float64{"death_wish": .92, "violence": .99}
 	a := &application{still: true, review: review{p: p, mode: modeDemo, w: 80, h: 24}}
-	a.finishScan(scanned{t: sample}, false)
+	a.finishScan(scanned{t: sample})
 	if a.showMemes || len(a.selected) != 2 || a.approved || len(a.pending) > 0 || a.list[0].did != "1" || a.list[0].score != .99 || a.list[1].score != 0 {
 		t.Fatal("wrong review state")
 	}
@@ -59,7 +59,7 @@ func TestMemePreferences(t *testing.T) {
 	sample.Replies[0].Scores = map[string]float64{"death_wish": .98}
 	start := func(owner string, all bool) *application {
 		a := &application{still: true, all: all, review: review{library: db, p: p, w: 80, h: 24}}
-		a.finishScan(scanned{s: sky{did: owner}, t: sample}, false)
+		a.finishScan(scanned{s: sky{did: owner}, t: sample})
 		return a
 	}
 	press := func(a *application, key rune) {

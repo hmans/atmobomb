@@ -38,18 +38,9 @@ func TestScanFrames(t *testing.T) {
 	}
 	a.w, a.h = 80, 24
 	a.Update(frame(a.started.Add(4 * time.Second)))
-	if a.phase != revealing || a.burst.IsZero() {
-		t.Fatal("missing burst")
+	if !a.burst.IsZero() {
+		t.Fatal("unexpected blast during review")
 	}
-	a.burst = time.Now().Add(-800 * time.Millisecond)
-	for i := range 24 {
-		a.Update(frame(a.burst.Add(time.Duration(i) * time.Second / 30)))
-	}
-	t.Log("\n" + ansi.Strip(a.View().Content))
-	if a.radius <= 0 || !strings.Contains(a.View().Content, "ready for review") {
-		t.Fatal("no explosion")
-	}
-	a.Update(frame(a.burst.Add(2 * time.Second)))
 	if a.phase != reviewing || len(a.selected) != 2 || a.selected[2] || a.approved {
 		t.Fatal("unsafe review state")
 	}
@@ -115,6 +106,12 @@ func TestSimulationReceipt(t *testing.T) {
 		a.Update(tea.KeyPressMsg{Code: ch, Text: string(ch)})
 	}
 	a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	for n := 3; n > 0; n-- {
+		if a.phase != countdown || a.remaining != n {
+			t.Fatal("missing countdown", n)
+		}
+		a.Update(countdownTick{a.countdownStart})
+	}
 	if a.phase != complete || !strings.Contains(a.View().Content, "NO CHANGES") {
 		t.Fatal(a.summary)
 	}
@@ -189,6 +186,12 @@ func TestConfirmationUsesReviewedOrder(t *testing.T) {
 	}
 	typeKeys("BLOCK")
 	a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	for n := 3; n > 0; n-- {
+		if a.phase != countdown || a.remaining != n {
+			t.Fatal("missing countdown", n)
+		}
+		a.Update(countdownTick{a.countdownStart})
+	}
 	if a.phase != complete || a.summary != "2 selected · no changes" {
 		t.Fatal(a.phase, a.summary)
 	}
@@ -234,12 +237,100 @@ func TestBlastLayout(t *testing.T) {
 func TestNoMotionSkipsBlasts(t *testing.T) {
 	p, _ := embeddedPolicy()
 	a := &application{still: true, review: review{p: p, mode: modeDemo}}
-	a.finishScan(scanned{t: demoThread()}, false)
+	a.finishScan(scanned{t: demoThread()})
 	if a.phase != reviewing || !a.burst.IsZero() {
 		t.Fatal("scan started an animation")
 	}
 	_, cmd := a.finale()
 	if _, ok := cmd().(tea.QuitMsg); !ok || !a.burst.IsZero() {
 		t.Fatal("receipt started an animation")
+	}
+}
+
+func TestLiveCountdown(t *testing.T) {
+	p, _ := embeddedPolicy()
+	a := &application{phase: reviewing, review: review{p: p, mode: modeLive, w: 80, h: 24, list: p.candidates(demoThread(), false)}}
+	arm := func() {
+		for _, key := range "abBLOCK" {
+			a.Update(tea.KeyPressMsg{Code: key, Text: string(key)})
+		}
+		a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if a.phase != countdown || a.remaining != 3 || a.approved || !a.burst.IsZero() {
+			t.Fatal("not counting down")
+		}
+	}
+	arm()
+	old := countdownTick{a.countdownStart}
+	a.Update(old)
+	a.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if a.phase != reviewing || len(a.selected) != 2 || len(a.pending) != 0 || a.typed != "" {
+		t.Fatal("cancel failed")
+	}
+	arm()
+	a.Update(old)
+	a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if a.remaining != 3 {
+		t.Fatal("skipped countdown")
+	}
+	a.Update(tea.WindowSizeMsg{Width: 10, Height: 4})
+	if a.phase != reviewing || len(a.pending) > 0 {
+		t.Fatal("hidden countdown")
+	}
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	arm()
+	for n := 3; n >= 1; n-- {
+		for _, size := range [][2]int{{32, 10}, {60, 16}, {80, 24}, {120, 40}} {
+			a.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			view := ansi.Strip(a.View().Content)
+			if !strings.Contains(view, "esc abort") || !strings.Contains(view, "LIVE") || strings.Contains(view, "SIMULATION") {
+				t.Fatal(view)
+			}
+		}
+		if a.phase != countdown || a.remaining != n {
+			t.Fatal("premature write")
+		}
+		// Inspect the transition without executing the network command.
+		a.Update(countdownTick{a.countdownStart})
+	}
+	if a.phase != writing || !a.burst.IsZero() {
+		t.Fatal("blast before confirmation")
+	}
+	for _, result := range []written{{}, {n: 1, err: context.Canceled}} {
+		check := &application{phase: writing, review: review{mode: modeLive}}
+		check.Update(result)
+		if !check.burst.IsZero() || check.phase == complete {
+			t.Fatal("unexpected blast")
+		}
+	}
+	a.Update(written{n: 1})
+	if a.phase != complete || a.burst.IsZero() {
+		t.Fatal("missing blast")
+	}
+	for i := range 24 {
+		a.Update(frame(a.burst.Add(time.Duration(i) * time.Second / 30)))
+	}
+	if a.radius <= 0 || !strings.Contains(a.View().Content, "BLOCKS CONFIRMED") {
+		t.Fatal("missing receipt")
+	}
+}
+
+func TestRadiationIntensity(t *testing.T) {
+	for i := 1; i <= 100; i++ {
+		if activity(i, 100) <= activity(i-1, 100) {
+			t.Fatal(i)
+		}
+	}
+	if ansi.Strip(geiger(48, 0, 1)) == ansi.Strip(geiger(48, 1, 1)) {
+		t.Fatal("frozen trace")
+	}
+	for _, size := range [][2]int{{28, 18}, {52, 22}, {76, 24}, {108, 32}} {
+		m := review{h: size[1], list: make([]candidate, 100)}
+		for _, n := range []int{0, 1, 50, 100} {
+			for _, line := range m.instruments(size[0], n) {
+				if ansi.StringWidth(line) > size[0] {
+					t.Fatal(ansi.Strip(line))
+				}
+			}
+		}
 	}
 }

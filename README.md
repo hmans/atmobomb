@@ -15,7 +15,7 @@ The demo uses fictional accounts and fixed scores. It needs no credentials.
 Press Enter to skip the demo intro. Use `--no-motion` to disable animations.
 
 The scan shows follow and block counts, downloaded replies, exclusions and
-analysis progress. The burst means the review is ready. Accounts that meet a rule threshold or match a suggested meme are preselected.
+analysis progress. The account list opens as soon as the scan finishes. Accounts that meet a rule threshold or match a suggested meme are preselected.
 Review the reasons before confirming. Press **n** to clear the selection.
 Press **q** to cancel a scan. During a live write, **Ctrl+C** requests a stop.
 Check Bluesky for any in-flight batch before retrying.
@@ -235,10 +235,14 @@ retries once. A failed sync stops the scan.
 | b | Review the count and enter the confirmation screen |
 | q | Exit without making changes |
 
-The silo meter shows the fraction of accounts selected. A star marks a
+The green bar shows the fraction of accounts selected. The animated Geiger counter and green particles respond to the selection. CPM is a visual effect. A star marks a
 selected row. Press **b** to check the selected handles, then use ↑ and ↓
 to scroll the list. Each letter of `BLOCK` lights up as you type. Esc returns
-to the review. The demo and dry run show a simulated result without writing.
+to the review. Enter starts a three-second countdown. Press Esc during
+the countdown to abort and keep your selection. The countdown stays active
+with `--no-motion`. The demo and dry run never write blocks. The explosion
+plays after a successful live write with at least one confirmed block, or
+as a simulation in the demo.
 Use an 80×24 terminal or larger for the full animation.
 
 The reply label links to Bluesky in terminals with hyperlink support.
@@ -262,7 +266,7 @@ Keep it out of the repository. Run the review again with `--live`.
 ./atombomb --live 'https://bsky.app/profile/example.org/post/POST_ID'
 ```
 
-Select accounts, press **b**, type **BLOCK** and press Enter. Blocks are public.
+Select accounts, press **b**, type **BLOCK** and press Enter. The live write starts after the countdown. Blocks are public.
 There is no undo command. You can unblock accounts on Bluesky.
 
 The app excludes your account, the linked post author, direct follows and

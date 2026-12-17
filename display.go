@@ -11,6 +11,9 @@ import (
 )
 
 func (a *application) View() tea.View {
+	if a.phase == countdown {
+		return a.countdownView()
+	}
 	if a.phase == complete {
 		return a.receiptView()
 	}
@@ -26,14 +29,7 @@ func (a *application) View() tea.View {
 	if a.still {
 		seconds = 0
 	}
-	ready := a.phase == revealing
 	width := a.width()
-	age := time.Since(a.burst).Seconds()
-	if ready && age >= windup {
-		rows := []string{a.header(fmt.Sprintf("%d accounts ready for review", len(a.list)))}
-		rows = append(rows, blastRows(width, a.h-2, age, a.radius)...)
-		return a.screen(append(rows, mint.Render("enter review   q quit")))
-	}
 	wide := width >= 68 && a.h >= 15
 	col := width
 	if wide {
@@ -49,9 +45,7 @@ func (a *application) View() tea.View {
 	} else if a.mode == modeDemo {
 		hint = "enter skip   q quit"
 	}
-	if ready {
-		hint = "enter review"
-	}
+
 	if a.cancelling {
 		hint = "Stopping…"
 	}
@@ -64,15 +58,13 @@ func (a *application) View() tea.View {
 			title = "Applying blocks"
 		}
 	}
-	if ready {
-		title = fmt.Sprintf("%d accounts ready for review", len(a.list))
-	}
+
 	add(accent.Render(title))
 	add("")
 	for _, i := range stages {
 		symbol := muted.Render("○")
 		label := muted.Render(labels[i])
-		if i < s.stage || ready {
+		if i < s.stage {
 			symbol = mint.Render("✓")
 			label = labels[i]
 		} else if i == s.stage {
@@ -80,7 +72,7 @@ func (a *application) View() tea.View {
 			label = gold.Bold(true).Render(labels[i])
 		}
 		detail := s.details[i]
-		if i > s.stage && !ready {
+		if i > s.stage {
 			detail = ""
 		}
 		add(symbol + "  " + label + strings.Repeat(" ", max(1, col-3-len(labels[i])-ansi.StringWidth(detail))) + clean(detail))
@@ -125,11 +117,7 @@ func (a *application) View() tea.View {
 			}
 		}
 		if a.phase != writing {
-			charge := 0.
-			if ready {
-				charge = max(0, age/windup)
-			}
-			art = orbitFrame(seconds, charge)
+			art = orbitFrame(seconds, 0)
 		}
 		for len(panel) < len(art) {
 			panel = append(panel, "")
@@ -146,7 +134,7 @@ func (a *application) View() tea.View {
 	header := a.header(clock)
 	rows := []string{header}
 	if wide && a.h >= 23 && a.phase != writing {
-		rows = append(rows, marquee(width, seconds, age, ready)...)
+		rows = append(rows, marquee(width, seconds, 0, false)...)
 	} else {
 		rows = append(rows, "")
 	}
@@ -154,7 +142,7 @@ func (a *application) View() tea.View {
 	if a.phase == writing && a.h >= 16 {
 		rows = append(rows, mint.Render(fmt.Sprintf("%d selected · Follows protected", len(a.pending))))
 	} else if a.phase != writing && a.h >= 16 {
-		rows = append(rows, gold.Render("⚠  ")+transmission(s, seconds, ready))
+		rows = append(rows, gold.Render("⚠  ")+transmission(s, seconds))
 	}
 	if len(rows)+2 <= a.h {
 		return a.screen(a.footer(rows, muted.Render(hint)))
@@ -178,10 +166,7 @@ func (a *application) View() tea.View {
 	return a.screen(rows)
 }
 
-func transmission(s status, seconds float64, ready bool) string {
-	if ready {
-		return "THE THREAD HAS ACHIEVED FISSION. Your call, chief."
-	}
+func transmission(s status, seconds float64) string {
 	switch s.stage {
 	case connect:
 		return "Hello, Bluesky? Yes, it's the centrifuge again."

@@ -117,17 +117,7 @@ func (m review) roster(w, n int) []string {
 		preview = min(18, max(2, m.h/2-1))
 	}
 	if tall {
-		meter := min(20, w/3)
-		filled := meter * n / len(m.list)
-		if n > 0 {
-			filled = max(1, filled)
-		}
-		bar := accent.Render(strings.Repeat("▰", filled)) + muted.Render(strings.Repeat("▱", meter-filled))
-		line := fmt.Sprintf("Silo %s   Row %d/%d", bar, m.pos+1, len(m.list))
-		if m.savedAt != "" {
-			line += muted.Render("   Saved " + m.savedAt)
-		}
-		rows = append(rows, line)
+		rows = append(rows, m.instruments(w, n)...)
 	}
 	col := min(32, (w-7)*2/5)
 	if w >= 48 {

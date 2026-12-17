@@ -76,13 +76,16 @@ func (m review) manifest(w, n int) []string {
 	if n > limit {
 		rows = append(rows, muted.Render("↑↓ inspect selection"))
 	} else {
-		rows = append(rows, muted.Render("The button is sweating."))
+		rows = append(rows, muted.Render("Enter starts a 3-second countdown."))
 	}
 	rows = append(rows, striped(w, m.beat))
 	if m.bigLocks() {
 		rows = append(rows, codeDisplay(len(m.typed))...)
 	} else {
 		rows = append(rows, compactCode(len(m.typed)))
+	}
+	if m.typed == confirmWord {
+		return append(rows, hazard.Render("  ●  ENTER  T−03  ")+"  esc back")
 	}
 	return append(rows, "Type "+confirmWord+" ↵   esc back")
 }
@@ -111,6 +114,9 @@ func (a *application) receiptView() tea.View {
 	rows := []string{focus.Render(caption), gold.Render(a.summary)}
 	for i, row := range rows {
 		rows[i] = strings.Repeat(" ", max(0, (w-ansi.StringWidth(row))/2)) + row
+	}
+	if a.burst.IsZero() {
+		return a.screen(rows)
 	}
 	return a.screen(append(rows, blastRows(w, a.h-len(rows), age, a.radius)...))
 }
