@@ -146,11 +146,15 @@ func (a *application) View() tea.View {
 		body = append(body, "")
 	}
 	body = append(body, panel...)
+	showingQuotes := a.phase == scanning && !a.still && a.feed.hasQuotes()
 	if a.h >= 16 {
 		if a.phase == writing {
 			body = append(body, mint.Render(fmt.Sprintf("%d selected · Follows protected", len(a.pending))))
 		} else {
 			caption := transmission(s, seconds)
+			if showingQuotes {
+				caption = ""
+			}
 			body = append(body, strings.Repeat(" ", max(0, (width-ansi.StringWidth(caption))/2))+caption)
 		}
 	}
@@ -160,7 +164,11 @@ func (a *application) View() tea.View {
 	inset := strings.Repeat(" ", (a.width()-width)/2)
 	if spare := a.h - len(body) - 3; spare >= 0 {
 		if a.phase == scanning {
-			rows = append(rows, make([]string, spare/2)...)
+			pad := spare / 2
+			if showingQuotes {
+				pad = max(0, (spare-2)/2)
+			}
+			rows = append(rows, make([]string, pad)...)
 		}
 		for _, line := range body {
 			rows = append(rows, inset+line)

@@ -171,19 +171,19 @@ func (v *visualIndex) index(groups []*visualGroup, log report) string {
 	if len(groups) == 0 {
 		return ""
 	}
-	status := func() string { return fmt.Sprintf("Image vectors %d/%d", len(groups)-len(missing), len(groups)) }
 	if len(missing) == 0 || v.capacity(visualPrice) == 0 {
-		return status()
+		return ""
 	}
 	if visualQuote(v.ctx) != nil {
-		return status() + " · price unavailable"
+		return "Image search pricing unavailable"
 	}
 	for len(missing) > 0 {
 		n := min(4, len(missing), v.capacity(visualPrice))
 		if n == 0 {
 			break
 		}
-		log.update(analyze, len(groups)-len(missing), len(groups), status())
+		done := len(groups) - len(missing)
+		log.update(analyze, done, len(groups), fmt.Sprintf("Image vectors %d/%d", done, len(groups)))
 		var input []obj
 		for _, g := range missing[:n] {
 			url := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(g.first().Data)
@@ -191,7 +191,7 @@ func (v *visualIndex) index(groups []*visualGroup, log report) string {
 		}
 		vectors, err := v.embed(input, n, true)
 		if err != nil {
-			return status() + " · stopped"
+			return "Image indexing stopped"
 		}
 		for i, vector := range vectors {
 			g := missing[i]
@@ -201,7 +201,7 @@ func (v *visualIndex) index(groups []*visualGroup, log report) string {
 			}
 			e := visualEntry{g.digest, g.first().Group, title, vector}
 			if v.save(e) != nil {
-				return status() + " · cache error"
+				return "Image index cache error"
 			}
 			v.entries = append(v.entries, e)
 			for _, pic := range g.pics {
@@ -210,7 +210,7 @@ func (v *visualIndex) index(groups []*visualGroup, log report) string {
 		}
 		missing = missing[n:]
 	}
-	return status()
+	return ""
 }
 
 func (v *visualIndex) byGroup() map[string][][]float32 {
@@ -219,60 +219,6 @@ func (v *visualIndex) byGroup() map[string][][]float32 {
 		groups[e.group] = append(groups[e.group], e.vector)
 	}
 	return groups
-}
-
-// Similarity is display-only. The nearest BAD image never supplies a rating.
-type badMatch struct {
-	score int
-	title string
-}
-
-func (m *review) scoreImages() {
-	if m.visual == nil {
-		return
-	}
-	var bad []visualEntry
-	for _, e := range m.visual.entries {
-		if m.p.memeRule(picture{Group: e.group}).Action == "suggest" {
-			bad = append(bad, e)
-		}
-	}
-	// All copies of the representative share the same immutable vector.
-	cache := map[*float32]*badMatch{}
-	for _, list := range [][]candidate{m.list, m.hidden} {
-		for _, c := range list {
-			for _, r := range c.items {
-				for i := range r.Pictures {
-					pic := &r.Pictures[i]
-					pic.bad = nil
-					if len(pic.vector) == 0 || len(bad) == 0 || m.p.memeRule(*pic).Action != "" {
-						continue
-					}
-					key := &pic.vector[0]
-					if cache[key] == nil {
-						nearest := bad[0]
-						best := cosine(pic.vector, nearest.vector)
-						for _, e := range bad[1:] {
-							if sim := cosine(pic.vector, e.vector); sim > best {
-								best, nearest = sim, e
-							}
-						}
-						cache[key] = &badMatch{int(100*min(1, max(0, best)) + .5), strings.Join(strings.Fields(clean(nearest.title)), " ")}
-					}
-					pic.bad = cache[key]
-				}
-			}
-		}
-	}
-}
-
-func strongestBad(pics []picture, best *badMatch) *badMatch {
-	for _, pic := range pics {
-		if pic.bad != nil && (best == nil || pic.bad.score > best.score) {
-			best = pic.bad
-		}
-	}
-	return best
 }
 
 // Compare text and images only in Gemini's shared space. The regular text

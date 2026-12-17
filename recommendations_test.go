@@ -192,7 +192,7 @@ func TestRuleScale(t *testing.T) {
 	if list[0].handle != "pixel.example" || list[0].suggested() || list[0].peak != .64 || list[1].peak != .03 || list[1].suggested() {
 		t.Fatal("used image category or changed threshold")
 	}
-	for i, want := range []string{"███··", "·····", "  —  "} {
+	for i, want := range []string{"███▎· 0.64", "▏···· 0.03", "  —       "} {
 		if got := ansi.Strip(list[i].indicator()); got != want {
 			t.Fatalf("%d: %q", i, got)
 		}

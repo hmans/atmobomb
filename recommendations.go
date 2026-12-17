@@ -126,13 +126,24 @@ func (p policy) evaluate(r reply, counts map[string]int) evidence {
 	return e
 }
 
-func (c *candidate) summarize() {
-	c.finding = finding{}
+// Combine display scores without changing rule matches or preselection.
+func (c *candidate) updatePeak() {
 	c.peak, c.scored = 0, false
-	n := 0
 	for _, e := range c.items {
 		c.peak = max(c.peak, e.peak)
 		c.scored = c.scored || e.scored
+		if b := strongestBad(e.Pictures, nil); b != nil {
+			c.peak = max(c.peak, float64(b.score))
+			c.scored = true
+		}
+	}
+}
+
+func (c *candidate) summarize() {
+	c.finding = finding{}
+	c.updatePeak()
+	n := 0
+	for _, e := range c.items {
 		if f := e.primary(); f.before(c.finding) {
 			c.finding = f
 		}
@@ -193,7 +204,7 @@ func (p policy) candidates(t thread, all bool) []candidate {
 	return list
 }
 
-// Rank by rule scores, never by confidence in an image category.
+// Rank by the combined score. Image category confidence stays separate.
 func rankAccounts(list []candidate) {
 	sort.SliceStable(list, func(i, j int) bool {
 		a, b := list[i], list[j]

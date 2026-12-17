@@ -290,24 +290,25 @@ func TestLiveCountdown(t *testing.T) {
 	}
 }
 
-func TestRadiationIntensity(t *testing.T) {
-	for i := 1; i <= 100; i++ {
-		if activity(i, 100) <= activity(i-1, 100) {
-			t.Fatal(i)
-		}
-	}
-	bath := func(beat int) string { return ansi.Strip(strings.Join(isotope(48, 3, beat, .5), "")) }
-	if bath(0) == bath(1) {
-		t.Fatal("frozen bubble bath")
-	}
-	for _, size := range [][2]int{{28, 18}, {52, 22}, {76, 24}, {108, 32}} {
-		m := review{h: size[1], list: make([]candidate, 100)}
-		for _, n := range []int{0, 1, 50, 100} {
-			for _, line := range m.bubbleBath(size[0], n) {
-				if ansi.StringWidth(line) != size[0] || !strings.HasPrefix(ansi.Strip(line), "│") || !strings.HasSuffix(ansi.Strip(line), "│") {
-					t.Fatal(ansi.Strip(line))
-				}
+func TestCompactReviewHeader(t *testing.T) {
+	p, _ := embeddedPolicy()
+	for _, h := range []int{18, 24, 32} {
+		m := review{p: p, mode: modeDemo, w: 80, h: h, list: p.candidates(demoThread(), false)}
+		m.indexMemes("")
+		for _, memes := range []bool{false, true} {
+			m.showMemes = memes
+			title := "Accounts"
+			if memes {
+				title = "Memes"
 			}
+			lines := strings.Split(ansi.Strip(m.View().Content), "\n")
+			if len(lines) != h || !strings.Contains(lines[1], "╭─ "+title) {
+				t.Fatal(lines)
+			}
+		}
+		m.memeStatus = "Meme cache unavailable"
+		if header := m.rosterHeader(); len(header) != 2 || !strings.Contains(header[1], m.memeStatus) {
+			t.Fatal(header)
 		}
 	}
 }

@@ -93,8 +93,9 @@ const (
 )
 
 type application struct {
-	graphics graphics
-	cached   bool
+	pulsePending bool
+	graphics     graphics
+	cached       bool
 	review
 	phase                  phase
 	ctx                    context.Context
@@ -250,8 +251,9 @@ func (a *application) finishScan(result scanned) (tea.Model, tea.Cmd) {
 			a.catalog = append(a.catalog, picture{Group: e.group, Meme: memeLabel{Description: e.title}})
 		}
 	}
-	a.indexMemes(result.t.MemeStatus)
 	a.scoreImages()
+	rankAccounts(a.list)
+	a.indexMemes(result.t.MemeStatus)
 	if len(a.list) == 0 && len(a.memes) == 0 && len(a.hidden) == 0 {
 		a.summary = fmt.Sprintf("No candidates. %d thread gaps.", a.gaps)
 		return a, tea.Quit
@@ -272,7 +274,6 @@ func (a *application) demo(elapsed time.Duration) {
 				a.feed.text(r.Post.Record.Text, false)
 				for _, pic := range r.Pictures {
 					a.feed.text(pic.Meme.Name, true)
-					_ = pic.fingerprint(&a.feed)
 				}
 			}
 		})
@@ -293,8 +294,9 @@ func (a *application) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if _, ok := msg.(pulse); ok && (a.phase == reviewing || a.phase == countdown) {
+		a.pulsePending = false
 		a.beat++
-		return a, heartbeat()
+		return a, a.reviewPulse()
 	}
 	if a.phase == countdown {
 		return a.updateCountdown(msg)
@@ -326,17 +328,27 @@ func (a *application) startReview() (tea.Model, tea.Cmd) {
 	a.selectSuggestions()
 	a.thumbnails = &thumbnailStrip{}
 	a.summary = "No changes."
-	if a.still {
-		return a, nil
+	return a, nil
+}
+
+// The lists are static. Only animate the confirmation and countdown,
+// or refresh while a temporary status message is visible.
+func (a *application) reviewPulse() tea.Cmd {
+	if a.pulsePending || a.still {
+		return nil
 	}
-	return a, heartbeat()
+	if len(a.pending) == 0 && (a.feedback == "" || !time.Now().Before(a.until)) {
+		return nil
+	}
+	a.pulsePending = true
+	return heartbeat()
 }
 
 func (a *application) updateReview(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := a.review.Update(msg)
 	a.review = next.(review)
 	if !a.approved {
-		return a, cmd
+		return a, tea.Batch(cmd, a.reviewPulse())
 	}
 	a.approved = false
 	a.phase = countdown

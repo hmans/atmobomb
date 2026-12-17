@@ -73,8 +73,12 @@ func TestReportFilterScope(t *testing.T) {
 	press(tea.KeyDown)
 	press(tea.KeySpace)
 	press(tea.KeyEsc)
-	if a.filter != nil || len(a.selected) != 2 || len(a.list) != 4 {
+	if a.filter != nil || a.stats == nil || a.reportPos != 3 || len(a.selected) != 2 || len(a.list) != 4 {
 		t.Fatal(a.View().Content)
+	}
+	press(tea.KeyEsc)
+	if a.stats != nil {
+		t.Fatal("expected all accounts")
 	}
 	a.confirmSelection()
 	if strings.Join(a.ids(), ",") != "did:plc:ember,did:plc:sparrow" {
@@ -110,7 +114,58 @@ func TestReportWithoutMemesOrMatches(t *testing.T) {
 		t.Fatal(a.View().Content)
 	}
 	press(tea.KeyEsc)
-	if len(a.list) != 0 {
+	if a.stats == nil || len(a.list) != 0 {
 		t.Fatal(a.View().Content)
+	}
+}
+
+func TestReportBackNavigation(t *testing.T) {
+	p, _ := embeddedPolicy()
+	a := &application{still: true, review: review{p: p, mode: modeDemo, w: 80, h: 24}}
+	a.finishScan(scanned{t: demoThread()})
+	press := func(key rune) { a.Update(tea.KeyPressMsg{Code: key}) }
+	press(tea.KeyDown)
+	press(tea.KeyRight)
+	press(tea.KeyTab)
+	press(tea.KeyTab)
+	press(tea.KeyDown)
+	press(tea.KeyDown)
+	if a.stats.rows[a.reportPos].section != imageSection {
+		t.Fatal(a.View().Content)
+	}
+	press(tea.KeyEnter)
+	if !strings.Contains(a.View().Content, "esc report") {
+		t.Fatal(a.View().Content)
+	}
+	press(tea.KeySpace)
+	press(tea.KeyEnter)
+	press('i')
+	if !a.pictureView {
+		t.Fatal("expected zoom")
+	}
+	press(tea.KeyEsc)
+	if a.pictureView || !a.detail {
+		t.Fatal("zoom skipped details")
+	}
+	press(tea.KeyEsc)
+	if a.detail || a.filter == nil {
+		t.Fatal("details skipped filtered accounts")
+	}
+	press(tea.KeyEsc)
+	if a.stats == nil || a.reportPos != 2 || a.filter != nil {
+		t.Fatal("lost report position")
+	}
+	press(tea.KeyEnter)
+	if !a.selected[0] {
+		t.Fatal("lost selection")
+	}
+	press(tea.KeyEnter)
+	press(tea.KeyTab)
+	if a.stats == nil || a.reportPos != 2 || a.detail {
+		t.Fatal("Tab did not return to report")
+	}
+	press(tea.KeyEsc)
+	if a.stats != nil || a.pos != 1 || a.item != 1 || len(a.selected) != 3 {
+		t.Fatal("lost account position or selection")
 	}
 }

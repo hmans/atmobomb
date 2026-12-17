@@ -63,8 +63,8 @@ func TestImageIndexAndQueryCache(t *testing.T) {
 				pic.Group = g.digest
 			}
 		}
-		if got := v.index(groups, nil); got != "Image vectors 2/2" {
-			t.Fatal(got)
+		if got := v.index(groups, nil); got != "" {
+			t.Fatal("unexpected persistent status", got)
 		}
 		if len(v.entries) != 2 || groups[0].first().vector[0] != 1 {
 			t.Fatal("missing or reordered vectors")
@@ -144,7 +144,7 @@ func TestMemeSearchAndVariantSafety(t *testing.T) {
 		next, _ := m.Update(tea.KeyPressMsg{Code: code, Text: text})
 		m = next.(review)
 	}
-	if !strings.Contains(m.View().Content, "BAD 100") || len(m.selected) > 0 || m.list[0].suggested() {
+	if !strings.Contains(m.View().Content, "1.00") || len(m.selected) > 0 || m.list[0].suggested() {
 		t.Fatal(m.View().Content)
 	}
 	press('r', "r")
@@ -192,18 +192,18 @@ func TestBadScorePerImage(t *testing.T) {
 	m.setPreference(&picture{Group: "first"}, "suggest")
 	m.setPreference(&picture{Group: "second"}, "suggest")
 	pics := m.list[0].items[0].Pictures
-	if pics[0].bad.score != 0 || pics[1].bad.score != 80 || pics[1].bad.title != "Second" {
+	if pics[0].bad.score != 0 || pics[1].bad.score != .8 || pics[1].bad.title != "Second" {
 		t.Fatal(pics[0].bad, pics[1].bad)
 	}
-	if !strings.Contains(m.accountRows(1, 80)[0], "BAD 80") || !strings.Contains(m.memeRows(80, 1)[0], "BAD 80") || len(m.selected) != 0 {
+	if !strings.Contains(m.accountRows(1, 80)[0], "0.80") || !strings.Contains(m.memeRows(80, 1)[0], "0.80") || len(m.selected) != 0 {
 		t.Fatal(m.View().Content)
 	}
 	details := strings.Join(m.detailLines(80, 24), "\n")
-	if !strings.Contains(details, "BAD score 0/100") || !strings.Contains(details, "BAD score 80/100") {
+	if !strings.Contains(details, "BAD score 0.00") || !strings.Contains(details, "BAD score 0.80") {
 		t.Fatal(details)
 	}
 	m.setPreference(&picture{Group: "second"}, "")
-	if pics[1].bad.score != 60 {
+	if pics[1].bad.score != .6 {
 		t.Fatal(pics[1].bad)
 	}
 	m.setPreference(&picture{Group: pic.Group}, "ignore")

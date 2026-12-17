@@ -34,11 +34,10 @@ func (m review) footer(rows []string, help ...string) []string {
 	return append(append(rows, ruleLine(m.width())), help...)
 }
 
-func (m review) rosterHeader(w, n int) []string {
+func (m review) rosterHeader() []string {
 	rows := []string{m.heading()}
-	tall := m.h >= 18
-	if tall {
-		rows = append(rows, m.bubbleBath(w, n)...)
+	if m.h < 18 {
+		return rows
 	}
 	note := ""
 	if m.savedAt != "" {
@@ -55,15 +54,18 @@ func (m review) rosterHeader(w, n int) []string {
 	if m.feedback != "" && time.Now().Before(m.until) {
 		note = m.feedback
 	}
-	if tall {
+	if note != "" {
 		rows = append(rows, muted.Render(note))
 	}
 	return rows
 }
 
-func (m review) tabHint() string {
+func (m review) navigationHint() string {
 	if m.filter != nil {
-		return "esc clear"
+		if m.detail {
+			return "esc close"
+		}
+		return "esc report"
 	}
 	if len(m.memes) > 0 {
 		return "tab memes"
@@ -71,8 +73,8 @@ func (m review) tabHint() string {
 	return "tab report"
 }
 
-func (m review) roster(w, n int) []string {
-	rows := m.rosterHeader(w, n)
+func (m review) roster(w int) []string {
+	rows := m.rosterHeader()
 	rows = append(rows, m.reviewPanels(w, m.h-len(rows)-2)...)
 	nav := "↑↓ move  space select  enter details"
 	if m.detail {
@@ -85,8 +87,8 @@ func (m review) roster(w, n int) []string {
 	if m.filter != nil && w >= 65 {
 		actions += " shown"
 	}
-	actions += "  " + m.tabHint()
-	if m.filter != nil && w >= 80 {
+	actions += "  " + m.navigationHint()
+	if m.filter != nil && m.detail && w >= 80 {
 		actions += "  tab report"
 	}
 	if m.detail && len(m.list[m.pos].items) > 1 {
@@ -119,7 +121,7 @@ func (m review) roster(w, n int) []string {
 		if m.mode != modeLive {
 			actions = "ctrl+b test"
 		}
-		actions += "  " + m.tabHint()
+		actions += "  " + m.navigationHint()
 		return append(rows, nav, actions+"  ?")
 	}
 	return append(rows, mint.Render(nav), actions+"  ? help  q quit")
@@ -182,7 +184,7 @@ func (m *review) scrollDetails(down bool) {
 		return
 	}
 	w := m.width()
-	h := m.h - len(m.rosterHeader(w, len(m.selected))) - 2
+	h := m.h - len(m.rosterHeader()) - 2
 	height := h - m.accountHeight(h) - 2
 	step := max(1, height-1)
 	if down {
@@ -197,19 +199,14 @@ func (m review) accountRows(height, w int) []string {
 	var rows []string
 	for i := start; i < min(len(m.list), start+height); i++ {
 		row := m.list[i]
-		var matchScore *badMatch
-		if !row.suggested() && !row.safe && m.filter == nil {
-			for _, e := range row.items {
-				matchScore = strongestBad(e.Pictures, matchScore)
-			}
+		if row.score > 0 {
+			row.reason = strings.TrimSuffix(row.reason, fmt.Sprintf(" %.0f%%", row.score*100))
 		}
 		if m.filter != nil {
 			match := m.filter.row
 			evidence := row.items[match.hits[i].item]
 			row.reason, row.extra, row.preferred = match.label, 0, false
 			switch match.section {
-			case ruleSection:
-				row.reason += fmt.Sprintf(" %.0f%%", 100*evidence.Scores[match.key])
 			case repeatedSection, themeSection:
 				if strings.TrimSpace(evidence.Post.Record.Text) == "" && len(evidence.Pictures) > 0 {
 					row.reason = m.p.imageLabel(evidence.Pictures[0])
@@ -232,18 +229,18 @@ func (m review) accountRows(height, w int) []string {
 			suffix = fmt.Sprintf(" +%d", row.extra)
 		}
 		// Reserve the same handle column for every category.
-		col := min(31, (w-6)/2, w-16-len(suffix))
+		if w < 32 {
+			suffix = ""
+		}
+		col := min(31, (w-11)/2, w-21-len(suffix))
 		name := cursor + " " + mark + " " + fit("@"+clean(row.handle), col)
 		if i == m.pos {
 			name = focus.Render(name)
 		} else if m.selected[i] {
 			name = accent.Render(name)
 		}
-		room := w - col - 13 - len(suffix)
+		room := w - col - 18 - len(suffix)
 		reason := clean(row.reason)
-		if matchScore != nil && room >= 7 {
-			reason = matchScore.badge() + "  " + reason
-		}
 		if row.preferred {
 			if room >= 8 {
 				reason = ansi.Truncate(reason, room-4, "…") + " " + badRating
@@ -277,9 +274,9 @@ func (m review) View() tea.View {
 		rows = m.memePanel(w)
 	default:
 		if len(m.list) == 0 {
-			rows = m.footer([]string{m.heading(), "", "No accounts to review."}, m.tabHint()+"  q quit")
+			rows = m.footer([]string{m.heading(), "", "No accounts to review."}, m.navigationHint()+"  q quit")
 		} else {
-			rows = m.roster(w, n)
+			rows = m.roster(w)
 		}
 	}
 

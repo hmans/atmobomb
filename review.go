@@ -159,11 +159,8 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.reportKey(key)
 			return m, nil
 		}
-		if m.filter != nil && !m.pictureView && (key == "esc" || key == "tab") {
-			m.clearFilter()
-			if key == "tab" {
-				m.openReport()
-			}
+		if m.filter != nil && !m.pictureView && (key == "tab" || key == "esc" && !m.detail) {
+			m.returnToReport()
 			return m, nil
 		}
 		if key == "ctrl+b" {

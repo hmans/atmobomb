@@ -19,7 +19,7 @@ Copy [atombomb.example.toml](atombomb.example.toml) to `atombomb.toml`, set
 With `OPENROUTER_API_KEY` set, scans send text and images to OpenRouter
 and can cost money, even in a dry run. Use `--local` to skip OpenRouter.
 
-Rows start with the highest rule score. Five blocks show the scale.
+The meter, number and sort order use the highest rule or BAD score (0–1).
 A dash means no score. **s** saves an account to your local safe list,
 even in a dry run. Use `atombomb safe` to list entries and
 `atombomb safe remove DID` to remove one.
@@ -31,13 +31,15 @@ In the report, **Enter** filters by rule, theme, image or repeated text.
 Themes use cached OpenRouter embeddings and titles. They never select accounts.
 Set `theme_budget_usd = 0` above `[budget]` to use cached themes only.
 The default $0.03 per scan counts toward the existing limits.
-**Esc** clears the filter. **Ctrl+B** only acts on selected accounts in the filter.
+**Esc** closes details, returns to the same report row, then to all accounts.
+**Ctrl+B** only acts on selected accounts in the filter.
 
 In Memes, **/** searches by text and **r** ranks similar images. **Esc** resets.
 OpenRouter embeds images and search queries. SQLite caches both vectors.
 The default `[images]` setting `embedding_budget_usd = 0.02` counts toward
-the run limit. Zero uses cached vectors only. The BAD score (0–100)
-shows similarity to the closest BAD image. It never selects accounts.
+the run limit. Zero uses cached vectors only. The BAD score (0–1)
+compares the closest BAD and GOOD images. With at least five other templates,
+it discounts similarity common in your library. It never selects accounts.
 
 **+** ignores a meme, **-** preselects matching
 accounts and **0** resets the rating. Other rules still apply.

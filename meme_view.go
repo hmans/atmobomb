@@ -183,7 +183,7 @@ func (m review) memeRows(w, count int) []string {
 				best = strongestBad(pics[ref.index:ref.index+1], best)
 			}
 			if best != nil {
-				rating = fit(best.badge(), 7)
+				rating = scoreStyle(float64(best.score)).Render(fmt.Sprintf(" %.2f  ", best.score))
 			}
 		}
 		suffix := " saved"
@@ -218,7 +218,7 @@ func (m review) memePreview(row memeRow, w, h int) []string {
 		return append(lines, postExcerpt(row.pic.Meme.Description, w, h-1)...)
 	}
 	if b := pics[0].bad; b != nil {
-		label += fmt.Sprintf("  ·  BAD %d/100 · %s", b.score, b.title)
+		label += fmt.Sprintf("  ·  BAD %.2f · %s", b.score, b.title)
 	}
 	var lines []string
 	if h >= 3 {
@@ -232,7 +232,7 @@ func (m review) memePreview(row memeRow, w, h int) []string {
 
 func (m review) memePanel(w int) []string {
 	row := m.memes[m.groupPos]
-	rows := m.rosterHeader(w, len(m.selected))
+	rows := m.rosterHeader()
 	h := m.h - len(rows) - 2
 	top := listPanelHeight(h, len(m.memes))
 	title := fmt.Sprintf("Memes  %d/%d", m.groupPos+1, len(m.memes))

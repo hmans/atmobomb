@@ -144,6 +144,7 @@ func (m *review) reportKey(key string) {
 // Filtered indices refer only to visible accounts, including for Ctrl+B.
 // Keep the original selection intact until we merge changes by DID.
 type reportFilter struct {
+	report   *threadReport
 	row      reportRow
 	list     []candidate
 	selected map[int]bool
@@ -152,7 +153,7 @@ type reportFilter struct {
 }
 
 func (m *review) applyFilter(row reportRow) {
-	f := &reportFilter{row: row, list: m.list, selected: m.selected, pos: m.pos, item: m.item}
+	f := &reportFilter{report: m.stats, row: row, list: m.list, selected: m.selected, pos: m.pos, item: m.item}
 	picked := map[string]bool{}
 	for i, on := range m.selected {
 		picked[m.list[i].did] = on
@@ -172,8 +173,10 @@ func (m *review) applyFilter(row reportRow) {
 	m.stats = nil
 }
 
-func (m *review) clearFilter() {
+func (m *review) returnToReport() {
 	f := m.filter
+	// Restore the exact row order even when a hidden account joined the list.
+	m.stats = f.report
 	filtered, picked := m.list, m.selected
 	m.list, m.selected, m.pos, m.item = f.list, f.selected, f.pos, f.item
 	if m.selected == nil {
@@ -200,6 +203,7 @@ func (m *review) clearFilter() {
 			added = true
 		}
 		m.list[idx].safe = c.safe
+		m.stats.accounts[f.row.hits[i].account].safe = c.safe
 		if picked[i] && !c.safe {
 			m.selected[idx] = true
 		} else {

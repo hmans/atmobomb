@@ -20,7 +20,7 @@ func (m review) helpLines() []string {
 	add(gold.Render(mode))
 	add(mint.Render("Accounts"))
 	add("s protects the account now and on future scans.")
-	add("0–5 blocks show the highest rule score. A dash means unscored.")
+	add("The meter and number show the highest rule or image score. A dash means unscored.")
 	add("↑↓ move   Space select   Enter show or hide details")
 	add("PgUp/PgDn scroll details   ←→ replies")
 	add("i zoom image   o open post   $ costs   q quit")
@@ -30,7 +30,7 @@ func (m review) helpLines() []string {
 	add("Current memes come first, then saved ones.")
 	add("/ searches images. Enter sends the query to OpenRouter if enabled.")
 	add("r ranks similar images locally. The top 12 show cosine similarity. Esc resets.")
-	add("BAD 0–100 shows similarity to the closest BAD example. It never selects accounts.")
+	add("BAD 0–1 shows how much BAD similarity exceeds GOOD and the library average. It never selects accounts.")
 	add("+ Good ignores this meme. Other rules still apply.")
 	add("- Bad preselects matching accounts for review.")
 	add("0 resets the rating to your config. Esc returns.")
@@ -38,7 +38,7 @@ func (m review) helpLines() []string {
 	add("Counts show distinct accounts per row. All bars use the same scale.")
 	add("Themes group similar texts from at least three accounts. They never select accounts.")
 	add("Enter filters accounts. Ctrl+B acts only on selected accounts in the filter.")
-	add("Esc clears the filter. Tab reopens the report.")
+	add("Esc goes back one step. From filtered accounts, Tab goes straight to the report.")
 	return lines
 }
 

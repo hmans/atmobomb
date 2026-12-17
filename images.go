@@ -113,7 +113,7 @@ func fetchImage(ctx context.Context, src string, maxDim int) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func (pic *picture) load(ctx context.Context, cache *sql.DB, opt imageOptions, feed *scanFeed) error {
+func (pic *picture) load(ctx context.Context, cache *sql.DB, opt imageOptions) error {
 	key := sha256.Sum256([]byte(fmt.Sprintf("%d:%s", opt.MaxDimension, pic.URL)))
 	if opt.Cache {
 		err := cache.QueryRowContext(ctx, "SELECT data FROM pictures WHERE hash=?", key[:]).Scan(&pic.Data)
@@ -133,15 +133,14 @@ func (pic *picture) load(ctx context.Context, cache *sql.DB, opt imageOptions, f
 			}
 		}
 	}
-	return pic.fingerprint(feed)
+	return pic.fingerprint()
 }
 
-func (pic *picture) fingerprint(feed *scanFeed) error {
+func (pic *picture) fingerprint() error {
 	img, err := jpeg.Decode(bytes.NewReader(pic.Data))
 	if err != nil {
 		return err
 	}
-	feed.picture(img)
 	hash, err := goimagehash.PerceptionHash(img)
 	if err == nil {
 		pic.Hash = hash.GetHash()
@@ -196,7 +195,7 @@ func (l *imageLoader) load(ctx context.Context, pic *picture) {
 		pic.Data, pic.Hash, pic.Known = prior.Data, prior.Hash, prior.Known
 		return
 	}
-	if err := pic.load(ctx, l.db, l.opt, l.feed); err != nil {
+	if err := pic.load(ctx, l.db, l.opt); err != nil {
 		pic.Data = nil
 	} else {
 		if l.opt.Similarity.Enabled {
@@ -256,7 +255,7 @@ func demoPicture() picture {
 	var buf bytes.Buffer
 	_ = jpeg.Encode(&buf, card, nil)
 	pic := picture{Data: buf.Bytes(), Alt: "Offline test card"}
-	_ = pic.fingerprint(nil)
+	_ = pic.fingerprint()
 	return pic
 }
 

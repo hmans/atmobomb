@@ -35,10 +35,12 @@ func TestThreadStreamsBeforeNextBranch(t *testing.T) {
 	last := makePost("last", "b")
 	last.Embed = first.Embed
 	jpeg := demoPicture().Data
+	requested := make(chan struct{}, 2)
 	downloads := 0
 	mock(t, func(r *http.Request) *http.Response {
 		if r.URL.Host == "cdn.bsky.app" {
 			downloads++
+			requested <- struct{}{}
 			if r.URL.Path != "/img/test" {
 				t.Error("protected media fetched")
 			}
@@ -49,22 +51,16 @@ func TestThreadStreamsBeforeNextBranch(t *testing.T) {
 		case "root":
 			tree = branch{root, []branch{{Post: first}, {Post: safe}, {Post: makePost("self", "op")}}}
 		case "first":
-			deadline := time.Now().Add(2 * time.Second)
-			for {
-				feed.mu.Lock()
-				ready := len(feed.images) == 1
-				quotes := strings.Join(feed.quotes, " ")
-				feed.mu.Unlock()
-				if quotes != "“first”" {
-					t.Fatal("unexpected preview", quotes)
-				}
-				if ready {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatal("image did not arrive during fetch")
-				}
-				time.Sleep(time.Millisecond)
+			feed.mu.Lock()
+			quotes := strings.Join(feed.quotes, " ")
+			feed.mu.Unlock()
+			if quotes != "“first”" {
+				t.Fatal("unexpected preview", quotes)
+			}
+			select {
+			case <-requested:
+			case <-time.After(2 * time.Second):
+				t.Fatal("image not requested during fetch")
 			}
 			tree = branch{first, []branch{{Post: last}}}
 		default:
@@ -97,7 +93,7 @@ func TestThreadStreamsBeforeNextBranch(t *testing.T) {
 func TestDemoParticlesDuringFetch(t *testing.T) {
 	a := &application{phase: scanning, review: review{mode: modeDemo, w: 80, h: 24}}
 	a.demo(1900 * time.Millisecond)
-	if a.progress.read().stage != fetch || len(a.feed.images) == 0 || len(a.feed.quotes) == 0 || len(a.feed.names) == 0 {
+	if a.progress.read().stage != fetch || len(a.feed.quotes) == 0 || len(a.feed.names) == 0 {
 		t.Fatal("missing thread preview")
 	}
 }

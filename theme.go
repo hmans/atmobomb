@@ -75,29 +75,32 @@ func ruleLine(w int) string { return muted.Render(strings.Repeat("─", w)) }
 
 var badRating = accent.Render("BAD")
 
-func (b badMatch) badge() string {
-	style := muted
-	if b.score >= 85 {
-		style = accent
-	} else if b.score >= 70 {
-		style = gold
+func scoreStyle(score float64) lipgloss.Style {
+	if score >= .7 {
+		return accent
 	}
-	return style.Render(fmt.Sprintf("BAD %d", b.score))
+	if score >= .3 {
+		return gold
+	}
+	return mint
 }
 
 func (c candidate) indicator() string {
 	if c.safe {
-		return mint.Render("SAFE ")
+		return mint.Render("SAFE      ")
 	}
 	if !c.scored {
-		return muted.Render("  —  ")
+		return muted.Render("  —       ")
 	}
-	level := min(5, max(0, int(c.peak*5+.5)))
-	style := mint
-	if level >= 4 {
-		style = accent
-	} else if level >= 2 {
-		style = gold
+	score := min(1, max(0, c.peak))
+	ticks := int(40*score + .5)
+	if ticks == 0 && score >= .005 {
+		ticks = 1
 	}
-	return style.Render(strings.Repeat("█", level)) + muted.Render(strings.Repeat("·", 5-level))
+	bar := strings.Repeat("█", ticks/8)
+	if ticks%8 != 0 {
+		bar += string([]rune(" ▏▎▍▌▋▊▉")[ticks%8])
+	}
+	style := scoreStyle(score)
+	return style.Render(bar) + muted.Render(strings.Repeat("·", 5-(ticks+7)/8)) + style.Render(fmt.Sprintf(" %.2f", score))
 }

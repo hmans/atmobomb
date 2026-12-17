@@ -89,10 +89,10 @@ func (m *review) setPreference(pic *picture, action string) {
 			m.toggle(idx)
 		}
 	}
+	m.scoreImages()
 	if len(m.list) > 0 {
 		m.regroup()
 	}
-	m.scoreImages()
 	m.scroll = 0
 	m.feedback = ""
 	if m.mode == modeDemo {
@@ -101,7 +101,7 @@ func (m *review) setPreference(pic *picture, action string) {
 }
 
 // Selection, cursor and meme references use row indices. Move them with
-// their accounts when ratings break ties between identical scores.
+// their accounts when ratings change the score order.
 func (m *review) regroup() {
 	old := map[string]int{}
 	for i, c := range m.list {
