@@ -334,3 +334,34 @@ func TestRadiationIntensity(t *testing.T) {
 		}
 	}
 }
+
+func TestCenteredScan(t *testing.T) {
+	a := &application{review: review{mode: modeDemo}, started: time.Now(), still: true}
+	a.demo(3 * time.Second)
+	for _, size := range [][2]int{{80, 24}, {120, 40}, {171, 51}, {120, 18}, {50, 32}} {
+		a.w, a.h = size[0], size[1]
+		lines := strings.Split(ansi.Strip(a.View().Content), "\n")
+		if len(lines) != a.h || !strings.Contains(lines[0], "DEMO") || !strings.Contains(lines[a.h-1], "quit") {
+			t.Fatal("header or footer moved", size)
+		}
+		first, last := -1, -1
+		for i := 1; i < a.h-2; i++ {
+			if strings.TrimSpace(lines[i]) != "" {
+				if first < 0 {
+					first = i
+				}
+				last = i
+			}
+			if strings.Contains(lines[i], "40%") {
+				right := a.w - ansi.StringWidth(lines[i])
+				if right != (a.w-min(a.width(), 84)+1)/2 {
+					t.Fatal("horizontal offset", size, right)
+				}
+			}
+		}
+		top, bottom := first-1, a.h-3-last
+		if top-bottom > 1 || bottom-top > 1 {
+			t.Fatal("vertical offset", size, top, bottom)
+		}
+	}
+}

@@ -10,6 +10,10 @@ import (
 )
 
 type review struct {
+	menu                          bool
+	menuPos                       int
+	help                          bool
+	helpOffset                    int
 	native                        *graphics
 	accountDID                    string
 	groups                        map[string][]int
@@ -34,6 +38,7 @@ type review struct {
 	selected                      map[int]bool
 	pending                       []int
 	typed                         string
+	ignition                      [len(confirmWord)]int
 	beat, page                    int
 	feedback                      string
 	until                         time.Time
@@ -55,7 +60,7 @@ func (m *review) toggle(i int) {
 // The confirmation list and the eventual write use the same ordered selection.
 func (m *review) openManifest() {
 	if len(m.selected) == 0 {
-		m.flash("Empty silo. Select an account first.")
+		m.flash("Select an account with Space first")
 		return
 	}
 	m.typed = ""
@@ -93,6 +98,9 @@ func (m *review) confirmKey(k tea.KeyPressMsg) {
 		m.approved = m.typed == confirmWord
 	default:
 		if k.Text != "" && strings.HasPrefix(confirmWord, m.typed+k.Text) {
+			for i := len(m.typed); i < len(m.typed)+len(k.Text); i++ {
+				m.ignition[i] = m.beat
+			}
 			m.typed += k.Text
 		}
 	}
@@ -103,6 +111,7 @@ const confirmWord = "BLOCK"
 func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch k := msg.(type) {
 	case tea.WindowSizeMsg:
+		m.helpOffset = 0
 		m.w = k.Width
 		m.h = k.Height
 		if m.pictureView {
@@ -125,6 +134,22 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if key == "?" || k.Text == "?" {
+			m.help = !m.help
+			m.helpOffset = 0
+			return m, nil
+		}
+		if m.help {
+			switch key {
+			case "esc", "enter":
+				m.help = false
+			case "down", "j":
+				m.helpOffset = min(m.helpOffset+1, max(0, len(m.helpLines())-(m.h-3)))
+			case "up", "k":
+				m.helpOffset = max(0, m.helpOffset-1)
+			}
+			return m, nil
+		}
 		if len(m.pending) > 0 {
 			m.confirmKey(k)
 			if m.approved {
@@ -136,6 +161,15 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if key == "esc" || key == "$" || key == "enter" {
 				m.costs = false
 			}
+			return m, nil
+		}
+		if m.menu {
+			m.menuKey(key)
+			return m, nil
+		}
+		if key == "m" {
+			m.menu = true
+			m.menuPos = 0
 			return m, nil
 		}
 		if m.pictureView {
@@ -155,21 +189,8 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "$":
 			m.costs = m.meter != nil
-		case "S", "s", "x":
-			m.imageIndex = c.items[m.item].primary().image
-			m.imageAction(key, m.currentPhoto())
-		case "i", "m":
-			m.imageIndex = c.items[m.item].primary().image
-			if pic := m.currentPhoto(); pic != nil {
-				m.pictureView = true
-				m.feedback = ""
-				m.refreshPhoto()
-				if key != "i" {
-					m.photoKey(key)
-				}
-			} else {
-				m.flash("No image on this reply")
-			}
+		case "i":
+			m.enlarge()
 		case "up", "k":
 			if m.detail {
 				m.scroll = max(0, m.scroll-1)
@@ -194,8 +215,8 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.toggle(m.pos)
 		case "a":
 			m.selectSuggestions()
+			m.flash("Selection replaced with automatic picks")
 		case "n":
-
 			m.selected = nil
 		case "enter", "esc":
 			m.detail = key == "enter" && !m.detail

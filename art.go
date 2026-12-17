@@ -44,32 +44,6 @@ func striped(w, beat int) string {
 	return accent.Render(ansi.Truncate(strings.Repeat(pattern, w/4+1), w, ""))
 }
 
-func codeDisplay(typed int) []string {
-	rows := make([]string, 5)
-	for i, c := range confirmWord {
-		for y, bits := range glyphs[c] {
-			var line string
-			for x := range 5 {
-				if bits&(16>>x) == 0 {
-					line += "  "
-				} else if i < typed {
-					line += "██"
-				} else {
-					line += "░░"
-				}
-			}
-			style := muted
-			if i < typed {
-				style = mint
-			} else if i == typed {
-				style = gold
-			}
-			rows[y] += style.Render(line) + " "
-		}
-	}
-	return rows
-}
-
 // Five-bit scanlines for the eight-letter marquee.
 var glyphs = map[rune][5]int{
 	'L': {16, 16, 16, 16, 31}, 'C': {15, 16, 16, 16, 15},

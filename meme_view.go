@@ -141,7 +141,7 @@ func (m review) memePanel(w int) []string {
 	}
 	rows = append(rows, m.inlinePictures(r, w, height, label, caption)...)
 	if w < 54 {
-		return m.footer(rows, "↑↓ group  ←→ image  ↵ post", "tab list  space mark  b review")
+		return m.footer(rows, "↑↓ group  ←→ image  ↵ post", "m menu  space group  esc back")
 	}
-	return m.footer(rows, "↑↓ group  ←→ image  i enlarge  enter post  tab accounts", "space toggle group  n clear  $ costs  b review  q quit")
+	return m.footer(rows, "↑↓ group  ←→ image  enter post  space select group", "m menu   b check list   esc back")
 }

@@ -91,12 +91,12 @@ leaves the previous snapshot intact.
   Screenshot, Photo, Illustration and Other. These labels do not select accounts.
   Press **Enter** to compare scores for the whole reply with your rule thresholds.
   To flag specific memes, describe the image and its intended use in a rule
-  in `atombomb.toml`. Use **m** for copies of a specific image.
+  in `atombomb.toml`. Use **m** to open the image menu.
 - The terminal previews up to four images per reply. Use **i** on a media
   reply to enlarge it, then **← →** for more pictures. Video and GIF support is limited to
   available Bluesky CDN thumbnails. External media and unsupported embeds
   may require opening the linked post. The app does not analyze motion.
-- **s** marks the accounts in the current image group for this review only. **m** saves the current 64-bit perceptual hash for
+- **Select group once** adds the accounts to this review. **Label similar images** saves the current 64-bit perceptual hash for
   future scans on this machine. Saved matches get a 🧬 label. Neither action
   writes to Bluesky. A match can be wrong, especially on simple or cropped art.
 - Set `[images.similarity].max_hamming_distance` from 0 to 16. The default
@@ -133,8 +133,9 @@ matches come first in score order, then suggested memes, then other images
 by frequency. Percentages next to image categories indicate recognition
 confidence only. They never trigger selection.
 
-Use **S** to suggest this meme in the current review and future scans or
-**x** to ignore it. Repeat the same key to clear that override. With multiple
+Press **m** to open the menu. Use **↑ ↓** and **Enter** to choose
+**Always select this meme** or **Ignore this meme**. To undo a saved
+choice, select **Reset meme preference** on that image. With multiple
 images the arrow marks the target. Use **i** and **← →** to choose another.
 Changes apply in place. The next scan sorts again and hides ignored images
 as reasons. Independent rule matches still count. Use `--all` to revisit
@@ -221,19 +222,17 @@ retries once. A failed sync stops the scan.
 
 | Key | Action |
 | --- | --- |
-| Tab | Switch between accounts and meme groups when images are available |
+| ? | Open the keyboard guide. Use ↑ ↓ to scroll and Esc to return. |
 | ↑ ↓ | Move between accounts or scroll in the detail view |
 | ← → | Read other replies from this account |
 | Enter / Esc | Show details with the post URL or return |
 | Space | Toggle this account |
-| a | Restore rule matches and suggested memes |
-| i | Enlarge the inline previews |
-| s / m | Mark this group / remember this image fingerprint |
-| S / x | Suggest / ignore this meme across scans |
-| $ | Show spending and cache hits |
-| n | Clear selection |
+| m | Open the menu. Use ↑ ↓ to move, Enter to choose and Esc to cancel. |
 | b | Review the count and enter the confirmation screen |
-| q | Exit without making changes |
+| q | Exit without blocking. Saved preferences remain. |
+
+Optional shortcuts for menu items include **i** for zoom, **Tab** for groups,
+**$** for costs, **n** to clear the selection and **a** to restore automatic picks.
 
 The green bar shows the fraction of accounts selected. The animated Geiger counter and green particles respond to the selection. CPM is a visual effect. A star marks a
 selected row. Press **b** to check the selected handles, then use ↑ and ↓
@@ -246,7 +245,7 @@ as a simulation in the demo.
 Use an 80×24 terminal or larger for the full animation.
 
 The reply label links to Bluesky in terminals with hyperlink support.
-Media replies remain visible unless ignored. Saving a fingerprint with **m** does not select accounts.
+Media replies remain visible unless ignored. Saving a fingerprint with **Label similar images** does not select accounts.
 
 ## Customize the rules
 

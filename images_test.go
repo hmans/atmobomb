@@ -46,11 +46,11 @@ func TestImageReview(t *testing.T) {
 	if !strings.Contains(v, "▀") || !strings.Contains(v, "Image 1/1") {
 		t.Fatal(v)
 	}
-	press('s')
+	chooseAction(t, &m, "Select similar")
 	if len(m.selected) != 2 || m.selected[2] || m.approved {
 		t.Fatal("wrong similarity selection")
 	}
-	press('m')
+	chooseAction(t, &m, "Label similar")
 	if err = p.prepareImages(t.Context(), db, db, &sample, nil); err != nil {
 		t.Fatal(err)
 	}

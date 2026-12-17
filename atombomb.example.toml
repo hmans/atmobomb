@@ -41,7 +41,7 @@ name = "AI hostility"
 instructions = "The target reply explicitly insults people for using generative AI. Require an explicit reference to AI use in the reply itself. General hostility, criticism of technology and the topic of the parent alone do not qualify."
 threshold = 0.95
 
-# Optional default. S and x in the account list override it for your account.
+# Optional default. Choices in the image menu override it for your account.
 # [[memes]]
 # name = "Silence, Brand!"
 # icon = "🦀"

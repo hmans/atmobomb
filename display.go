@@ -30,6 +30,9 @@ func (a *application) View() tea.View {
 		seconds = 0
 	}
 	width := a.width()
+	if a.phase == scanning {
+		width = min(width, 84)
+	}
 	wide := width >= 68 && a.h >= 15
 	col := width
 	if wide {
@@ -132,19 +135,32 @@ func (a *application) View() tea.View {
 		clock = fmt.Sprintf("%s / $%.2f   %s", usd(b.Run), a.p.Budget.Run, clock)
 	}
 	header := a.header(clock)
+	var body []string
+	if wide && a.h >= 23 && a.phase == scanning {
+		body = marquee(width, seconds, 0, false)
+	} else if a.phase == writing {
+		body = append(body, "")
+	}
+	body = append(body, panel...)
+	if a.h >= 16 {
+		if a.phase == writing {
+			body = append(body, mint.Render(fmt.Sprintf("%d selected · Follows protected", len(a.pending))))
+		} else {
+			caption := gold.Render("⚠  ") + transmission(s, seconds)
+			body = append(body, strings.Repeat(" ", max(0, (width-ansi.StringWidth(caption))/2))+caption)
+		}
+	}
+	// Reserve one header and two footer rows. Center the entire animation
+	// as a unit so the status columns stay put as the text changes.
 	rows := []string{header}
-	if wide && a.h >= 23 && a.phase != writing {
-		rows = append(rows, marquee(width, seconds, 0, false)...)
-	} else {
-		rows = append(rows, "")
-	}
-	rows = append(rows, panel...)
-	if a.phase == writing && a.h >= 16 {
-		rows = append(rows, mint.Render(fmt.Sprintf("%d selected · Follows protected", len(a.pending))))
-	} else if a.phase != writing && a.h >= 16 {
-		rows = append(rows, gold.Render("⚠  ")+transmission(s, seconds))
-	}
-	if len(rows)+2 <= a.h {
+	inset := strings.Repeat(" ", (a.width()-width)/2)
+	if spare := a.h - len(body) - 3; spare >= 0 {
+		if a.phase == scanning {
+			rows = append(rows, make([]string, spare/2)...)
+		}
+		for _, line := range body {
+			rows = append(rows, inset+line)
+		}
 		return a.screen(a.footer(rows, muted.Render(hint)))
 	}
 	if a.h < 10 {
@@ -162,6 +178,9 @@ func (a *application) View() tea.View {
 			}
 		}
 		rows = append(rows, hint)
+	}
+	for i := 1; i < len(rows)-1; i++ {
+		rows[i] = inset + rows[i]
 	}
 	return a.screen(rows)
 }

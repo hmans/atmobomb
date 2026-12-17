@@ -159,7 +159,12 @@ func fireball(w, h int, t, spring float64) []string {
 			put(int(cx)-3+i, int(math.Round(top)), c, 7)
 		}
 	}
-	// Render runs of equal color together to limit terminal traffic.
+	return renderPixels(pixels, w, blastColors[:])
+}
+
+// Render runs of equal color together to limit terminal traffic.
+func renderPixels(pixels []blastPixel, w int, palette []lipgloss.Style) []string {
+	h := len(pixels) / w
 	rows := make([]string, h)
 	for y := range rows {
 		var line strings.Builder
@@ -176,7 +181,7 @@ func fireball(w, h int, t, spring float64) []string {
 				run.WriteRune(row[i].glyph)
 				i++
 			}
-			line.WriteString(blastColors[p.heat].Render(run.String()))
+			line.WriteString(palette[p.heat].Render(run.String()))
 		}
 		rows[y] = line.String()
 	}

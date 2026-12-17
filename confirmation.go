@@ -11,13 +11,15 @@ import (
 
 func (m review) bigLocks() bool { return m.h >= 21 && m.width() >= 55 }
 
+func (m review) lockPadding() int { return min(3, max(0, (m.h-19)/4)) }
+
 func (m review) manifestSize() int {
 	height := m.h - 7
 	if m.h >= 16 {
 		height--
 	}
 	if m.bigLocks() {
-		height -= 4
+		height -= 4 + 2*m.lockPadding()
 	}
 	return max(1, height)
 }
@@ -80,14 +82,15 @@ func (m review) manifest(w, n int) []string {
 	}
 	rows = append(rows, striped(w, m.beat))
 	if m.bigLocks() {
-		rows = append(rows, codeDisplay(len(m.typed))...)
+		rows = append(rows, m.codeDisplay(w)...)
 	} else {
 		rows = append(rows, compactCode(len(m.typed)))
 	}
+	button := "Type " + confirmWord + " ↵   esc back"
 	if m.typed == confirmWord {
-		return append(rows, hazard.Render("  ●  ENTER  T−03  ")+"  esc back")
+		button = hazard.Render("  ●  ENTER  T−03  ") + "  esc back"
 	}
-	return append(rows, "Type "+confirmWord+" ↵   esc back")
+	return append(rows, m.fuses(button, w))
 }
 
 func compactCode(typed int) string {

@@ -94,7 +94,7 @@ func (m review) details(w int) []string {
 	rows := []string{m.heading(), accent.Render("Reply autopsy") + "   " + state, ruleLine(w)}
 	lines := m.lines()
 	rows = append(rows, lines[m.scroll:min(len(lines), m.scroll+m.detailHeight())]...)
-	help := "↑↓ scroll   ←→ replies   space toggle   esc back"
+	help := "↑↓ scroll  ←→ replies  m menu  esc back"
 	if w < 48 {
 		help = "↑↓ scroll  ←→ reply  esc back"
 	}
@@ -150,19 +150,10 @@ func (m review) roster(w, n int) []string {
 	if tall && note != "" {
 		rows = append(rows, muted.Render(note))
 	}
-	if len(m.memes) > 0 {
-		if w < 54 {
-			return m.footer(rows, "↑↓ move  ↵ post  tab memes", "space mark  b review  q quit")
-		}
-		if len(m.list[m.pos].items[m.item].Pictures) > 0 {
-			return m.footer(rows, mint.Render("↑↓ move  ←→ replies  space toggle  enter details  i image  tab memes"), "s group  S suggest  x ignore  b review  n clear  a matches  $ costs  q quit")
-		}
-		return m.footer(rows, mint.Render("↑↓ move  ←→ replies  space toggle  enter details"), "tab memes  a matches  n clear  i image  $ costs  b review  q quit")
+	if w < 50 {
+		return m.footer(rows, "↑↓ move  space select  ↵ info", "m menu  b check list  q quit")
 	}
-	if w < 54 {
-		return m.footer(rows, "↑↓ move  ←→ reply  ↵ details", "i image  $ costs  b review q")
-	}
-	return m.footer(rows, mint.Render("↑↓ move   ←→ replies   space toggle   enter details"), "a matches  n clear  i image  $ costs  b review  q quit")
+	return m.footer(rows, mint.Render("↑↓ move  ←→ replies  space select  enter details"), "m menu   b check list   ? help   q quit")
 }
 
 func (m review) accountRow(i, col, w int) string {
@@ -199,7 +190,9 @@ func (m review) preview(w, preview int) []string {
 	reason := r.summary()
 	text := clean(r.Post.Record.Text)
 	if len(r.Pictures) > 0 {
-		label += fmt.Sprintf("  i enlarge ×%d", len(r.Pictures))
+		if len(r.Pictures) > 1 {
+			label += fmt.Sprintf("  ×%d images", len(r.Pictures))
+		}
 		if preview >= 3 {
 			pic := r.Pictures[r.primary().image]
 			reason = ""
@@ -253,6 +246,10 @@ func (m review) View() tea.View {
 	switch {
 	case m.tooSmall():
 		rows = []string{m.mode + " · " + fmt.Sprint(n) + " selected", "Resize to 32×10", "q quit"}
+	case m.help:
+		rows = m.helpPanel()
+	case m.menu:
+		rows = m.menuPanel()
 	case len(m.pending) > 0:
 		rows = m.manifest(w, n)
 	case m.costs:

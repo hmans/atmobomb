@@ -31,37 +31,22 @@ func (m *review) selectSuggestions() {
 	}
 }
 
-func (m *review) imageAction(key string, pic *picture) {
-	if pic == nil || len(pic.Data) == 0 {
-		m.flash("No image available")
-		return
-	}
-	if key == "s" {
-		if pic.Group == "" {
-			m.selectSimilar(pic)
-			return
-		}
-		added := 0
-		for _, i := range m.groups[pic.Group] {
-			if !m.selected[i] {
-				m.toggle(i)
-				added++
-			}
-		}
-		m.flash(fmt.Sprintf("%d newly selected", added))
-		return
-	}
+func (m *review) pickGroup(pic *picture) {
 	if pic.Group == "" {
-		m.flash("No image group")
+		m.selectSimilar(pic)
 		return
 	}
-	action := "suggest"
-	if key == "x" {
-		action = "ignore"
+	added := 0
+	for _, i := range m.groups[pic.Group] {
+		if !m.selected[i] {
+			m.toggle(i)
+			added++
+		}
 	}
-	if m.p.preferences[pic.Group] == action {
-		action = ""
-	}
+	m.flash(fmt.Sprintf("%d newly selected", added))
+}
+
+func (m *review) setPreference(pic *picture, action string) {
 	if m.library != nil && m.accountDID != "" {
 		var err error
 		if action == "" {
@@ -94,7 +79,11 @@ func (m *review) imageAction(key string, pic *picture) {
 	}
 	m.scroll = 0
 	if action == "" {
-		action = "default"
+		action = "Saved preference cleared"
+	} else if action == "suggest" {
+		action = "Auto-select this meme across scans"
+	} else {
+		action = "Ignore this meme across scans"
 	}
 	if m.mode == modeDemo {
 		action = "Demo only · " + action

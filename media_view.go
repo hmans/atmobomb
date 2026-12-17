@@ -95,7 +95,6 @@ func (m *review) remember(pic *picture) {
 }
 
 func (m *review) photoKey(key string) {
-	pic := m.currentPhoto()
 	switch key {
 	case "esc", "i", "enter":
 		m.pictureView = false
@@ -110,10 +109,7 @@ func (m *review) photoKey(key string) {
 		m.refreshPhoto()
 	case "space", " ":
 		m.toggle(m.pos)
-	case "s", "S", "x":
-		m.imageAction(key, pic)
-	case "m":
-		m.remember(pic)
+
 	}
 }
 
@@ -145,7 +141,7 @@ func (m review) photoPanel() []string {
 		note = m.feedback
 	}
 	rows = append(rows, note)
-	return m.footer(rows, "←→ image  space mark  esc back", "s group  S suggest  x ignore  m remember")
+	return m.footer(rows, "←→ image  space select", "m menu  esc back")
 }
 
 func (m review) budgetPanel() []string {

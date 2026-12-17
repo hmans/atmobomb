@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -62,17 +61,11 @@ func TestMemePreferences(t *testing.T) {
 		a.finishScan(scanned{s: sky{did: owner}, t: sample})
 		return a
 	}
-	press := func(a *application, key rune) {
-		a.Update(tea.KeyPressMsg{Code: key, Text: string(key)})
-		if a.approved || len(a.pending) != 0 || a.pictureView {
-			t.Fatal("unexpected action")
-		}
-	}
 	a := start("alice", false)
 	if len(a.selected) != 1 || a.showMemes {
 		t.Fatal("unexpected initial selection")
 	}
-	press(a, 's')
+	chooseAction(t, &a.review, "Select group once")
 	if len(a.selected) != 2 {
 		t.Fatal("group selection failed")
 	}
@@ -80,11 +73,11 @@ func TestMemePreferences(t *testing.T) {
 	if len(a.selected) != 1 {
 		t.Fatal("temporary selection persisted")
 	}
-	press(a, 'S')
+	chooseAction(t, &a.review, "Always select")
 	if len(a.selected) != 2 || len(start("alice", false).selected) != 2 || len(start("bob", false).selected) != 1 {
 		t.Fatal("preference not scoped to account")
 	}
-	press(a, 'x')
+	chooseAction(t, &a.review, "Ignore")
 	if len(a.selected) != 1 || !a.selected[0] || len(start("alice", false).list) != 1 {
 		t.Fatal("ignore suppressed a rule or kept an ignored image")
 	}
@@ -92,7 +85,7 @@ func TestMemePreferences(t *testing.T) {
 	if len(a.list) != 2 || !strings.Contains(a.list[1].reason, "Ignored · Example") {
 		t.Fatal("cannot restore ignored meme")
 	}
-	press(a, 'x')
+	chooseAction(t, &a.review, "Reset meme")
 	if len(start("alice", false).list) != 2 {
 		t.Fatal("reset failed")
 	}
