@@ -73,6 +73,9 @@ func (m review) screen(rows []string) tea.View {
 
 func ruleLine(w int) string { return muted.Render(strings.Repeat("─", w)) }
 
+var hiddenStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FF557D"))
+var hiddenTag = hiddenStyle.Render("HIDDEN")
+
 var badRating = accent.Render("BAD")
 
 func scoreStyle(score float64) lipgloss.Style {

@@ -21,6 +21,7 @@ func (m review) helpLines() []string {
 	add(mint.Render("Accounts"))
 	add("s protects the account now and on future scans.")
 	add("The meter and number show the highest rule or image score. A dash means unscored.")
+	add("HIDDEN marks replies hidden by the thread author. The review score is at least 0.50.")
 	add("↑↓ move   Space select   Enter show or hide details")
 	add("PgUp/PgDn scroll details   ←→ replies")
 	add("i zoom image   o open post   $ costs   q quit")

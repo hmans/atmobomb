@@ -61,10 +61,10 @@ func (e evidence) summary() string {
 type candidate struct {
 	did, handle, reason string
 	finding
-	items        []evidence
-	extra        int
-	peak         float64
-	scored, safe bool
+	items                        []evidence
+	extra                        int
+	peak                         float64
+	scored, safe, hasHiddenReply bool
 }
 
 func (p policy) memeRule(pic picture) memeRule {
@@ -122,14 +122,26 @@ func (p policy) evaluate(r reply, counts map[string]int) evidence {
 			e.reasons = append(e.reasons, finding{label: "No text · inspect manually"})
 		}
 	}
+	if r.HiddenByAuthor && len(e.reasons) == 0 {
+		e.reasons = append(e.reasons, finding{label: hiddenReplyReason})
+	}
 	sort.SliceStable(e.reasons, func(i, j int) bool { return e.reasons[i].before(e.reasons[j]) })
 	return e
 }
 
+// A moderation signal for review only. Never change model scores or preselection.
+const hiddenReplyFloor = 0.50
+const hiddenReplyReason = "Hidden by thread author"
+
 // Combine display scores without changing rule matches or preselection.
 func (c *candidate) updatePeak() {
-	c.peak, c.scored = 0, false
+	c.peak, c.scored, c.hasHiddenReply = 0, false, false
 	for _, e := range c.items {
+		if e.HiddenByAuthor {
+			c.hasHiddenReply = true
+			c.peak = max(c.peak, hiddenReplyFloor)
+			c.scored = true
+		}
 		c.peak = max(c.peak, e.peak)
 		c.scored = c.scored || e.scored
 		if b := strongestBad(e.Pictures, nil); b != nil {
@@ -192,6 +204,9 @@ func (p policy) candidates(t thread, all bool) []candidate {
 			}
 			if b.primary().before(a.primary()) {
 				return false
+			}
+			if a.HiddenByAuthor != b.HiddenByAuthor {
+				return a.HiddenByAuthor
 			}
 			return a.peak > b.peak
 		})

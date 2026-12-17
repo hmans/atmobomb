@@ -244,6 +244,21 @@ func (m review) accountRows(height, w int) []string {
 		}
 		room := w - col - 18 - len(suffix)
 		reason := clean(row.reason)
+		tag := ""
+		if row.hasHiddenReply {
+			tag = hiddenTag
+			if room < 6 {
+				tag = hiddenStyle.Render("H")
+			}
+			room -= ansi.StringWidth(tag)
+			if room > 0 {
+				tag += " "
+				room--
+			}
+			if row.reason == hiddenReplyReason {
+				reason = "by thread author"
+			}
+		}
 		if row.preferred {
 			if room >= 8 {
 				reason = ansi.Truncate(reason, room-4, "…") + " " + badRating
@@ -251,7 +266,7 @@ func (m review) accountRows(height, w int) []string {
 				reason = badRating
 			}
 		}
-		rows = append(rows, name+" "+row.indicator()+" "+fit(reason, room)+muted.Render(suffix))
+		rows = append(rows, name+" "+row.indicator()+" "+tag+fit(reason, room)+muted.Render(suffix))
 	}
 	return rows
 }

@@ -79,6 +79,9 @@ func (m review) detailLines(w, height int) []string {
 		}
 	}
 	title := mint.Bold(true).Render(name)
+	if r.HiddenByAuthor {
+		title += "  " + hiddenTag
+	}
 	if len(meta) > 0 {
 		title += "  " + muted.Render(strings.Join(meta, "  ·  "))
 	}
@@ -105,6 +108,9 @@ func (m review) detailLines(w, height int) []string {
 	lines = append(lines, "")
 	lines = append(lines, strings.Split(ansi.Wrap(muted.Render("Reason")+"  "+gold.Render(clean(reason)), w, ""), "\n")...)
 	lines = append(lines, "")
+	if r.HiddenByAuthor {
+		section("Hidden by thread author", fmt.Sprintf("Minimum review score %.2f · No automatic selection", hiddenReplyFloor))
+	}
 	for i, pic := range r.Pictures {
 		label := fmt.Sprintf("Image %d", i+1)
 		action := m.p.memeRule(pic).Action

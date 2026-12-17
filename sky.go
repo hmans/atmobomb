@@ -229,15 +229,16 @@ type post struct {
 }
 
 type reply struct {
-	Theme        *themeLabel
-	ParentURI    string
-	ParentHandle string
-	Post         post
-	Parent       string
-	Media        bool
-	Scores       map[string]float64
-	Pictures     []picture
-	Manual       string
+	HiddenByAuthor bool
+	Theme          *themeLabel
+	ParentURI      string
+	ParentHandle   string
+	Post           post
+	Parent         string
+	Media          bool
+	Scores         map[string]float64
+	Pictures       []picture
+	Manual         string
 }
 
 type thread struct {

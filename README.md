@@ -36,7 +36,11 @@ Atmobomb caches follows and blocks for six hours across threads. Run
 again before it blocks anyone.
 
 The meter, number and sort order use the highest rule or BAD score (0–1).
-A dash means no score. **s** saves an account to your local safe list,
+A dash means no score. **HIDDEN** marks an account with a direct reply hidden
+by the thread author. This raises the review score to at least 0.50 without
+selecting the account. Details mark the specific reply.
+
+**s** saves an account to your local safe list,
 even in a dry run. Use `atmobomb safe` to list entries and
 `atmobomb safe remove DID` to remove one.
 

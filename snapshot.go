@@ -13,8 +13,9 @@ const retainFor = 7 * 24 * time.Hour
 // Persist only public post fields and parent links. Rebuild media and apply
 // the current account's exclusions before looking up model decisions.
 type savedPost struct {
-	Post   post
-	Parent string
+	HiddenByAuthor bool `json:",omitempty"`
+	Post           post
+	Parent         string
 }
 
 func readSnapshot(ctx context.Context, db *sql.DB, uri string) (thread, error) {
@@ -44,7 +45,9 @@ func readSnapshot(ctx context.Context, db *sql.DB, uri string) (thread, error) {
 	// Old snapshots include descendants and gaps from deeper branches.
 	for _, node := range nodes[1:] {
 		if node.Parent == uri && (node.Post.Record.Reply == nil || node.Post.Record.Reply.Parent.URI == uri) {
-			t.Replies = append(t.Replies, makeReply(node.Post, t.Root))
+			r := makeReply(node.Post, t.Root)
+			r.HiddenByAuthor = node.HiddenByAuthor
+			t.Replies = append(t.Replies, r)
 		}
 	}
 	t.Gaps = max(0, t.Root.ReplyCount-len(t.Replies))
@@ -57,7 +60,7 @@ func saveSnapshot(ctx context.Context, db *sql.DB, t thread) error {
 	nodes := make([]savedPost, 1, len(t.Replies)+1)
 	nodes[0].Post = t.Root
 	for _, r := range t.Replies {
-		nodes = append(nodes, savedPost{r.Post, r.ParentURI})
+		nodes = append(nodes, savedPost{Post: r.Post, Parent: r.ParentURI, HiddenByAuthor: r.HiddenByAuthor})
 	}
 	raw, err := json.Marshal(nodes)
 	if err != nil {
