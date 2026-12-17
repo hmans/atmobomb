@@ -33,7 +33,6 @@ type review struct {
 	memeStatus                    string
 	savedAt                       string
 	mono                          bool
-	photoRows                     []string
 	thumbnails                    *thumbnailStrip
 	meter                         *meter
 	library                       *sql.DB
@@ -104,9 +103,6 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.helpOffset = 0
 		m.w = k.Width
 		m.h = k.Height
-		if m.pictureView {
-			m.refreshPhoto()
-		}
 		m.scroll = 0
 		if m.tooSmall() {
 			m.pending = nil

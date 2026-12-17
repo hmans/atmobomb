@@ -214,10 +214,10 @@ func (m *desk) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	model, cmd := m.update(msg)
 	if m.page().title == library {
 		m.preparePreview()
-		if m.graphics.enabled {
-			return model, m.graphics.render(m.draw, cmd)
-		}
+		m.graphics.still = m.o.still
+		return model, m.graphics.render(m.draw, cmd)
 	}
+	m.graphics.player.stop()
 	return model, cmd
 }
 

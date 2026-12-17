@@ -56,7 +56,6 @@ func (m *review) enlarge() {
 	}
 	m.pictureView = true
 	m.feedback = ""
-	m.refreshPhoto()
 }
 
 func (m *review) photoKey(key string) {
@@ -71,7 +70,6 @@ func (m *review) photoKey(key string) {
 		}
 		m.imageIndex = (m.imageIndex + count + step) % count
 		m.feedback = ""
-		m.refreshPhoto()
 	case "space", " ":
 		m.toggle(m.pos)
 
@@ -90,11 +88,7 @@ func (m review) photoPanel() []string {
 		label = ansi.SetHyperlink(r.Post.link()) + label + " ↗" + ansi.ResetHyperlink()
 	}
 	rows := []string{m.heading(), gold.Render(label), mint.Render(m.p.imageLabel(*pic))}
-	if pixels := m.native.rows(r.Pictures[m.imageIndex:m.imageIndex+1], m.width(), m.h-7); pixels != nil {
-		rows = append(rows, pixels...)
-	} else {
-		rows = append(rows, m.photoRows...)
-	}
+	rows = append(rows, m.pictureRows(r.Pictures[m.imageIndex:m.imageIndex+1], m.width(), m.h-7)...)
 	note := clean(pic.Alt)
 	if pic.Meme.Description != "" {
 		note = pic.Meme.Description
@@ -136,14 +130,7 @@ func (m review) budgetPanel() []string {
 	return m.footer(rows, "esc back")
 }
 
-func (m *review) refreshPhoto() {
-	if m.tooSmall() {
-		return
-	}
-	m.photoRows = renderPhoto(m.currentPhoto().Data, m.width(), m.h-7, m.mono)
-}
-
-// Cache only the visible strip. Mascot animation must not re-decode JPEGs.
+// Cache the visible frame until the image or viewport changes.
 type thumbnailStrip struct {
 	first         *picture
 	width, height int
@@ -152,6 +139,9 @@ type thumbnailStrip struct {
 }
 
 func (m review) pictureRows(pics []picture, w, height int) []string {
+	if m.native != nil && !m.native.still {
+		pics = m.native.player.visible(pics)
+	}
 	col := (w - len(pics) + 1) / len(pics)
 	if pixels := m.native.rows(pics, w, height); pixels != nil {
 		return pixels

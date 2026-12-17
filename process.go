@@ -318,9 +318,6 @@ func (a *application) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if profile, ok := msg.(tea.ColorProfileMsg); ok {
 		a.mono = profile.Profile <= colorprofile.ASCII
-		if a.pictureView {
-			a.refreshPhoto()
-		}
 	}
 	if _, ok := msg.(pulse); ok {
 		a.pulsePending = false

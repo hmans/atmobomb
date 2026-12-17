@@ -157,7 +157,6 @@ func (m *review) memeKey(key string) {
 		if key == "i" {
 			m.pictureView = true
 			m.feedback = ""
-			m.refreshPhoto()
 		} else {
 			m.showMemes = false
 			m.detail = true

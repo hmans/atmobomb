@@ -71,6 +71,9 @@ func (p policy) decide(ctx context.Context, db *sql.DB, b *meter, key, root stri
 				continue
 			}
 			attached = append(attached, i)
+			if pic.clip != nil {
+				parts = append(parts, obj{"type": "text", "text": storyboardHint})
+			}
 			parts = append(parts, obj{"type": "image_url", "image_url": obj{"url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(pic.Data)}})
 		}
 		if len(parts) > 1 {

@@ -37,6 +37,8 @@ type imageArea struct {
 }
 
 type graphics struct {
+	player               playback
+	still                bool
 	probe, enabled, busy bool
 	wanted               imageArea
 	data                 [][]byte
@@ -63,10 +65,12 @@ func (a *application) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	g := &a.graphics
 	g.receive(msg)
 	model, cmd := a.update(msg)
-	if !g.enabled || a.phase != reviewing {
+	if a.phase != reviewing || (a.still && !g.enabled) {
+		g.player.stop()
 		a.review.native = nil
 		return model, cmd
 	}
+	g.still = a.still
 	a.review.native = g
 	return model, g.render(a.review.View, cmd)
 }
@@ -74,6 +78,8 @@ func (a *application) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (g *graphics) receive(msg tea.Msg) {
 	g.view = nil
 	switch v := msg.(type) {
+	case gifFrame:
+		g.player.receive(v)
 	case uv.KittyGraphicsEvent:
 		if g.probe && v.Options.ID == graphicsQueryID {
 			g.enabled = string(v.Payload) == "OK"
@@ -93,9 +99,13 @@ func (g *graphics) receive(msg tea.Msg) {
 }
 
 func (g *graphics) render(draw func() tea.View, cmd tea.Cmd) tea.Cmd {
+	g.player.wanted = nil
 	g.wanted = imageArea{}
 	view := draw()
 	g.view = &view
+	if play := g.player.schedule(); play != nil {
+		cmd = tea.Batch(cmd, play)
+	}
 	if g.busy || g.wanted.first == nil || g.loaded != nil && g.loaded.area == g.wanted {
 		return cmd
 	}
@@ -107,7 +117,7 @@ func (g *graphics) render(draw func() tea.View, cmd tea.Cmd) tea.Cmd {
 }
 
 func (g *graphics) rows(pics []picture, w, h int) []string {
-	if g == nil || w < len(pics) || h < 1 || h > 256 {
+	if g == nil || !g.enabled || w < len(pics) || h < 1 || h > 256 {
 		return nil
 	}
 	area := imageArea{&pics[0], len(pics), w, h}
@@ -118,6 +128,10 @@ func (g *graphics) rows(pics []picture, w, h int) []string {
 	g.data = make([][]byte, len(pics))
 	for i := range pics {
 		g.data[i] = pics[i].Data
+	}
+	// Retain the previous native frame during an upload for this same GIF.
+	if old := g.loaded; old != nil && area.first.clip != nil && old.area.first.clip == area.first.clip && old.area.w == w && old.area.h == h && area.count == 1 && old.area.count == 1 {
+		return old.lines
 	}
 	return nil
 }

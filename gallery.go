@@ -88,6 +88,25 @@ func savedMemes(ctx context.Context, db, images *sql.DB, p policy) ([]memeRow, m
 			return nil, nil, err
 		}
 	}
+	// A template can have both an old still and a newly cached animation.
+	animated := map[string]bool{}
+	if len(hashes) > 0 {
+		clips, err := images.QueryContext(ctx, "SELECT digest FROM picture_digests JOIN animations USING(hash)")
+		if err != nil {
+			return nil, nil, err
+		}
+		defer clips.Close()
+		for clips.Next() {
+			var digest string
+			if err := clips.Scan(&digest); err != nil {
+				return nil, nil, err
+			}
+			animated[digest] = true
+		}
+		if err := clips.Err(); err != nil {
+			return nil, nil, err
+		}
+	}
 	rows, err := db.QueryContext(ctx, `SELECT digest,name,description,'' FROM meme_labels
  UNION ALL SELECT digest,'',title,template FROM visual_vectors WHERE template<>'' AND digest NOT IN (SELECT digest FROM meme_labels)
  ORDER BY 2 COLLATE NOCASE,3 COLLATE NOCASE,1`)
@@ -109,7 +128,7 @@ func savedMemes(ctx context.Context, db, images *sql.DB, p policy) ([]memeRow, m
 		} else if pic.Group == "" {
 			pic.Group = digest
 		}
-		if hash := hashes[digest]; hash != nil {
+		if hash := hashes[digest]; hash != nil && (keys[pic.Group] == nil || animated[digest]) {
 			keys[pic.Group] = hash
 		}
 		if pic.Meme.title() != "" || p.preferences[pic.Group] != "" {
@@ -148,7 +167,11 @@ func (m *desk) preparePreview() {
 				return
 			}
 			defer db.Close()
-			err = db.QueryRowContext(m.ctx, "SELECT data FROM pictures WHERE hash=? AND created>=unixepoch()-604800", hash).Scan(&pic.Data)
+			var animated bool
+			err = db.QueryRowContext(m.ctx, "SELECT data, EXISTS(SELECT 1 FROM animations WHERE hash=?) FROM pictures WHERE hash=? AND created>=unixepoch()-604800", hash, hash).Scan(&pic.Data, &animated)
+			if animated {
+				pic.clip = &gifSource{key: hash}
+			}
 			if err != nil && err != sql.ErrNoRows {
 				m.notice = err.Error()
 			}
@@ -219,9 +242,7 @@ func (m *desk) galleryRows(header string, w int) []string {
 			}
 			if len(pic.Data) > 0 {
 				r := review{thumbnails: &g.thumbnails, mono: g.mono}
-				if m.graphics.enabled {
-					r.native = &m.graphics
-				}
+				r.native = &m.graphics
 				preview = append(preview, r.pictureRows(g.pics, w-4, h-2-len(preview))...)
 			} else {
 				msg := "Image not in local cache"
@@ -231,7 +252,11 @@ func (m *desk) galleryRows(header string, w int) []string {
 				preview = append(preview, muted.Render(msg))
 			}
 		}
-		body = append(body, panel(clean(row.label)+"  ·  "+row.hint, w, h, preview)...)
+		label := clean(row.label)
+		if len(g.pics) > 0 && g.pics[0].clip != nil {
+			label = "GIF  " + label
+		}
+		body = append(body, panel(label+"  ·  "+row.hint, w, h, preview)...)
 	}
 	if w < 52 && m.input == nil && !g.zoom {
 		hint = "↑↓  i zoom  / search  esc back"

@@ -64,7 +64,7 @@ func TestSavedGallery(t *testing.T) {
 }
 
 func TestMenuKittyAndEsc(t *testing.T) {
-	m := newDesk(t.Context(), options{demo: true, graphics: "kitty"}, policy{})
+	m := newDesk(t.Context(), options{demo: true, graphics: "kitty", still: true}, policy{})
 	m.load(library)
 	_, cmd := m.Update(tea.WindowSizeMsg{Width: 116, Height: 36})
 	if cmd == nil {

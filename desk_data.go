@@ -52,7 +52,7 @@ func (m *desk) load(title string) tea.Cmd {
 			t := demoReportThread()
 			m.push(title, []menuItem{{"@" + t.Root.Author.Handle + "  " + t.Root.Record.Text, "8 replies", ""}}, "enter review   esc back")
 		case library:
-			pic := demoThread().Replies[2].Pictures[0]
+			pic := demoGIF()
 			m.showMemes([]memeRow{{title: pic.Meme.Name, pic: pic}}, m.p.preferences)
 		case history:
 			m.showHistory(nil)

@@ -47,6 +47,7 @@ func demoThread() thread {
 // Include a small, pre-labelled paraphrase group in the offline walkthrough.
 func demoReportThread() thread {
 	t := demoThread()
+	t.Replies[2].Pictures[0] = demoGIF()
 	theme := &themeLabel{id: "water", name: "Water use in data centers"}
 	for i, text := range []string{"How much water did this use?", "What about the water needed to cool the servers?", "Those data centers consume so much water."} {
 		r := reply{Theme: theme, ParentHandle: t.Root.Author.Handle, Parent: t.Root.Record.Text, Scores: map[string]float64{"ai_hostility": .05}}
@@ -138,6 +139,7 @@ func (o options) run(parent context.Context, link string) error {
 		p.Images.Enabled = *o.images
 	}
 	m := newDesk(parent, o, p)
+	defer m.graphics.player.stop()
 	if link != "" {
 		if err := o.runThread(parent, p, link, m); err != nil {
 			return err
@@ -225,6 +227,7 @@ func (o options) runThread(parent context.Context, p policy, link string, menu *
 		}
 	}
 	_, err = tea.NewProgram(app).Run()
+	app.graphics.player.stop()
 	if app.refreshDone != nil {
 		cancel()
 		<-app.refreshDone

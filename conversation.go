@@ -69,6 +69,9 @@ func (m review) detailLines(w, height int) []string {
 	if len(c.items) > 1 {
 		meta = append(meta, fmt.Sprintf("Reply %d/%d", m.item+1, len(c.items)))
 	}
+	if len(r.Pictures) == 1 && r.Pictures[0].clip != nil {
+		meta = append(meta, "GIF")
+	}
 	if len(r.Pictures) > 1 {
 		meta = append(meta, fmt.Sprintf("Images ×%d", len(r.Pictures)))
 	}
@@ -101,8 +104,12 @@ func (m review) detailLines(w, height int) []string {
 	}
 	if len(r.Pictures) > 0 {
 		imageHeight := max(3, min(18, height-len(lines)-2))
-		for _, line := range m.pictureRows(r.Pictures, inner, imageHeight) {
-			lines = append(lines, rail+line)
+		if len(lines) >= m.scroll+height || len(lines)+imageHeight <= m.scroll {
+			lines = append(lines, make([]string, imageHeight)...)
+		} else {
+			for _, line := range m.pictureRows(r.Pictures, inner, imageHeight) {
+				lines = append(lines, rail+line)
+			}
 		}
 	}
 	lines = append(lines, "")

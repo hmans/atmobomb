@@ -73,7 +73,11 @@ func identifyMemes(ctx context.Context, b *meter, key string, quote reservation,
 		id := fmt.Sprintf("image_%d", i+1)
 		ids = append(ids, id)
 		props[id] = obj{"type": "object", "properties": obj{"name": obj{"type": "string"}, "description": obj{"type": "string"}}, "required": []string{"name", "description"}, "additionalProperties": false}
-		parts = append(parts, obj{"type": "text", "text": id}, obj{"type": "image_url", "image_url": obj{"url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(g.first().Data), "detail": "low"}})
+		label := id
+		if g.first().clip != nil {
+			label += ". " + storyboardHint
+		}
+		parts = append(parts, obj{"type": "text", "text": label}, obj{"type": "image_url", "image_url": obj{"url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(g.first().Data), "detail": "low"}})
 	}
 	content, err := structuredChat(ctx, b, key, quote, true, "templates", props, ids, []obj{{"role": "user", "content": parts}})
 	if err != nil {

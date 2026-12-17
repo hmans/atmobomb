@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
 	"io"
@@ -28,15 +27,17 @@ type imageClass struct {
 }
 
 type picture struct {
-	bad      *badMatch
-	vector   []float32
-	Group    string
-	Meme     memeLabel
-	Class    imageClass
-	URL, Alt string
-	Data     []byte
-	Hash     uint64
-	Known    bool
+	animationURL string
+	clip         *gifSource
+	bad          *badMatch
+	vector       []float32
+	Group        string
+	Meme         memeLabel
+	Class        imageClass
+	URL, Alt     string
+	Data         []byte
+	Hash         uint64
+	Known        bool
 }
 
 func (e postEmbed) pictures() []picture {
@@ -60,7 +61,7 @@ func (e postEmbed) pictures() []picture {
 	if e.External != nil {
 		u, err := url.Parse(e.External.URI)
 		if err == nil && (strings.HasSuffix(u.Hostname(), ".klipy.com") || strings.HasSuffix(u.Hostname(), ".tenor.com")) {
-			pics = append(pics, picture{URL: e.External.Thumb, Alt: "GIF thumbnail"})
+			pics = append(pics, picture{URL: e.External.Thumb, Alt: "GIF thumbnail", animationURL: gifURL(e.External.URI)})
 		}
 	}
 	return pics[:min(len(pics), 4)]
@@ -172,6 +173,7 @@ func readLibrary(ctx context.Context, db *sql.DB) ([]uint64, error) {
 
 // One URL cache per scan, shared by all direct replies.
 type imageLoader struct {
+	retained    int
 	offline     bool
 	db, library *sql.DB
 	opt         imageOptions
@@ -181,7 +183,9 @@ type imageLoader struct {
 }
 
 const pictureSchema = `CREATE TABLE IF NOT EXISTS pictures(hash BLOB PRIMARY KEY,data BLOB NOT NULL,created INTEGER NOT NULL);
- DELETE FROM pictures WHERE created<unixepoch()-604800;`
+ DELETE FROM pictures WHERE created<unixepoch()-604800;
+ CREATE TABLE IF NOT EXISTS animations(hash BLOB PRIMARY KEY,original BLOB NOT NULL);
+ DELETE FROM animations WHERE hash NOT IN (SELECT hash FROM pictures);`
 
 func (p policy) newImageLoader(ctx context.Context, db, library *sql.DB, feed *scanFeed) (*imageLoader, error) {
 	_, err := db.ExecContext(ctx, pictureSchema)
@@ -196,13 +200,27 @@ func (p policy) newImageLoader(ctx context.Context, db, library *sql.DB, feed *s
 }
 
 func (l *imageLoader) load(ctx context.Context, pic *picture) {
-	if prior, ok := l.unique[pic.URL]; ok {
+	key := pic.URL
+	if pic.animationURL != "" {
+		key = pic.animationURL
+	}
+	if prior, ok := l.unique[key]; ok {
+		pic.clip = prior.clip
 		pic.Data, pic.Hash, pic.Known = prior.Data, prior.Hash, prior.Known
 		return
 	}
-	if err := pic.load(ctx, l.db, l.opt, l.offline); err != nil {
-		pic.Data = nil
-	} else {
+	if pic.animationURL != "" {
+		if err := l.loadGIF(ctx, pic); err != nil {
+			pic.Data = nil
+			pic.clip = nil
+		}
+	}
+	if pic.clip == nil {
+		if err := pic.load(ctx, l.db, l.opt, l.offline); err != nil {
+			pic.Data = nil
+		}
+	}
+	if len(pic.Data) > 0 {
 		if l.opt.Similarity.Enabled {
 			for _, h := range l.known {
 				if similar(pic.Hash, h, l.opt.Similarity.Distance) {
@@ -219,7 +237,7 @@ func (l *imageLoader) load(ctx context.Context, pic *picture) {
 			}
 		}
 	}
-	l.unique[pic.URL] = *pic
+	l.unique[key] = *pic
 }
 
 func (l *imageLoader) finish(ctx context.Context, t *thread, progress report) error {
