@@ -9,92 +9,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-func TestThreadIncremental(t *testing.T) {
-	db := testDB(t)
-	ctx := t.Context()
-	postFor := func(id string, count int) post {
-		var p post
-		p.URI = id
-		p.CID = id
-		p.Record.Text = id
-		p.Author.DID = "did:" + id
-		p.ReplyCount = count
-		return p
-	}
-	root := postFor("root", 1)
-	parent := postFor("parent", 1)
-	leaf := postFor("leaf", 0)
-	newPost := postFor("new", 0)
-	endpoint := func(v any) *http.Response {
-		buf, err := json.Marshal(v)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return response(200, string(buf))
-	}
-	var published []string
-	stage := 0
-	calls := 0
-	mock(t, func(r *http.Request) *http.Response {
-		calls++
-		q := r.URL.Query()
-		switch {
-		case strings.HasSuffix(r.URL.Path, ".getPosts"):
-			if len(q["uris"]) > 25 {
-				t.Fatal("too many URIs")
-			}
-			if stage == 3 {
-				return endpoint(obj{"posts": []post{root, parent, leaf}})
-			}
-			if stage == 4 {
-				return response(500, "{}")
-			}
-			changed := leaf
-			changed.ReplyCount = 1
-			return endpoint(obj{"posts": []post{root, parent, changed}})
-		case stage == 0 && q.Get("uri") == "root":
-			return endpoint(obj{"thread": branch{root, []branch{{parent, []branch{{Post: leaf}}}}}})
-		case stage == 2 && q.Get("uri") == "leaf" && q.Get("depth") == "1":
-			if strings.Join(published, ",") != "parent,leaf" {
-				t.Fatal("missing preview during refresh", published)
-			}
-			return endpoint(obj{"thread": branch{leaf, []branch{{Post: newPost}}}})
-		}
-		t.Fatal("unexpected branch request", r.URL)
-		return nil
-	})
-	load := func(opts scanOptions) thread {
-		tr, err := loadThread(ctx, db, "root", nil, opts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return tr
-	}
-	if tr := load(scanOptions{}); len(tr.Replies) != 2 || calls != 1 {
-		t.Fatal(tr, calls)
-	}
-	stage = 1
-	if tr := load(scanOptions{cached: true}); calls != 1 || !tr.Snapshot || tr.Cached != 2 {
-		t.Fatal(tr, calls)
-	}
-	// Even a snapshot created in the same second must check nested replies.
-	stage = 2
-	if tr := load(scanOptions{onReply: func(p post) { published = append(published, p.URI) }}); len(tr.Replies) != 3 || strings.Join(published, ",") != "parent,leaf,new" || tr.Replies[2].Parent != "leaf" || tr.Cached != 2 || calls != 3 {
-		t.Fatal(tr, calls)
-	}
-	stage = 3
-	if tr := load(scanOptions{}); len(tr.Replies) != 2 || calls != 4 {
-		t.Fatal(tr, calls)
-	}
-	stage = 4
-	if _, err := loadThread(ctx, db, "root", nil, scanOptions{}); err == nil {
-		t.Fatal("refresh failure hidden")
-	}
-	if tr := load(scanOptions{cached: true}); len(tr.Replies) != 2 {
-		t.Fatal("lost prior snapshot")
-	}
-}
-
 func TestInlineMedia(t *testing.T) {
 	p, err := embeddedPolicy()
 	if err != nil || !p.Images.Enabled {
@@ -125,7 +39,7 @@ func TestCommandFlags(t *testing.T) {
 	if images || !local || cmd.Flags().Arg(0) != "example" {
 		t.Fatal("flags after URL")
 	}
-	for _, args := range [][]string{{"--demo", "--cached"}, {"--live", "example"}, {}} {
+	for _, args := range [][]string{{"--demo", "--cached"}, {"--live", "example"}, {"history", "--live"}, {"undo", "--live"}, {}} {
 		cmd = newCommand()
 		cmd.SetArgs(args)
 		if err := cmd.Execute(); err == nil {
@@ -164,5 +78,87 @@ func TestBlockModes(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%v: %v", args, err)
 		}
+	}
+}
+
+func TestOnlyDirectReplies(t *testing.T) {
+	db := testDB(t)
+	ctx := t.Context()
+	root := post{URI: "linked", ReplyCount: 2}
+	root.Record.Reply = &replyRef{}
+	root.Record.Reply.Parent.URI = "ancestor"
+	child := func(id, parent string) post {
+		p := post{URI: id, CID: id}
+		p.Author.DID = "did:" + id
+		p.Record.Reply = &replyRef{}
+		p.Record.Reply.Parent.URI = parent
+		return p
+	}
+	first, second, deep := child("first", "linked"), child("second", "linked"), child("deep", "first")
+	first.ReplyCount = 45
+	n := 0
+	mock(t, func(r *http.Request) *http.Response {
+		n++
+		q := r.URL.Query()
+		if r.URL.Path != "/xrpc/app.bsky.feed.getPostThread" || q.Get("uri") != "linked" || q.Get("depth") != "1" || q.Get("parentHeight") != "0" {
+			t.Fatal("unexpected traversal", r.URL)
+		}
+		if n == 3 {
+			return response(500, "{}")
+		}
+		if n == 2 {
+			second = child("replacement", "linked")
+		}
+		children := []obj{{"post": first, "replies": []obj{{"post": deep}}}, {"post": second}, {"post": first}, {"post": deep}}
+		data, _ := json.Marshal(obj{"thread": obj{"post": root, "replies": children}})
+		return response(200, string(data))
+	})
+	load := func(cached bool) thread {
+		tr, err := loadThread(ctx, db, "linked", nil, cached)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(tr.Replies) != 2 || tr.Gaps != 0 || tr.Replies[0].Post.URI != "first" || tr.Replies[1].Post.URI != second.URI {
+			t.Fatal("indirect or missing reply", tr)
+		}
+		for _, r := range tr.Replies {
+			if r.ParentURI != "linked" {
+				t.Fatal("wrong parent")
+			}
+		}
+		return tr
+	}
+	load(false)
+	if tr := load(true); n != 1 || !tr.Snapshot || tr.Cached != 2 {
+		t.Fatal("cache miss")
+	}
+	if tr := load(false); n != 2 || tr.Cached != 1 {
+		t.Fatal("missed replacement at unchanged count")
+	}
+	if _, err := loadThread(ctx, db, "linked", nil, false); err == nil {
+		t.Fatal("refresh failure hidden")
+	}
+	load(true)
+	if n != 3 {
+		t.Fatal(n)
+	}
+}
+
+func TestOldSnapshotDropsNestedReplies(t *testing.T) {
+	ctx, db := t.Context(), testDB(t)
+	if _, err := readSnapshot(ctx, db, "root"); err != nil {
+		t.Fatal(err)
+	}
+	old := warmThread("direct", "nested", "deep")
+	old.Root.ReplyCount = 1
+	old.Gaps = 9
+	old.Replies[1].ParentURI = "direct"
+	old.Replies[2].ParentURI = "nested"
+	if err := saveSnapshot(ctx, db, old); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := loadThread(ctx, db, "root", nil, true)
+	if err != nil || len(tr.Replies) != 1 || tr.Cached != 1 || tr.Replies[0].Post.URI != "direct" || tr.Gaps != 0 {
+		t.Fatal("old cache leaked descendants", err)
 	}
 }

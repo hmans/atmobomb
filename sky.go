@@ -25,14 +25,10 @@ var client = &http.Client{Timeout: 35 * time.Second, CheckRedirect: func(*http.R
 type obj = map[string]any
 
 func request(ctx context.Context, endpoint, token string, body, out any) error {
-	return requestHeaders(ctx, endpoint, token, body, out, nil)
+	return sendRequest(ctx, endpoint, token, body, out, client.Do)
 }
 
-func requestHeaders(ctx context.Context, endpoint, token string, body, out any, headers *http.Header) error {
-	return sendRequest(ctx, endpoint, token, body, out, headers, client.Do)
-}
-
-func sendRequest(ctx context.Context, endpoint, token string, body, out any, headers *http.Header, do func(*http.Request) (*http.Response, error)) error {
+func sendRequest(ctx context.Context, endpoint, token string, body, out any, do func(*http.Request) (*http.Response, error)) error {
 	method := "GET"
 	var data []byte
 	if body != nil {
@@ -80,9 +76,6 @@ func sendRequest(ctx context.Context, endpoint, token string, body, out any, hea
 				return errRecordNotFound
 			}
 			return fmt.Errorf("%s: HTTP %d %s", req.URL.Path, res.StatusCode, e.Error)
-		}
-		if headers != nil {
-			*headers = res.Header
 		}
 		return dec.Decode(out)
 	}
@@ -183,7 +176,7 @@ func (s sky) block(ctx context.Context, db *sql.DB, login loginData, ids []strin
 			Commit  struct{ CID string }
 			Results []receipt
 		}
-		err = sendRequest(ctx, s.base+"com.atproto.repo.applyWrites", "", obj{"repo": s.did, "swapCommit": g.head, "writes": batch}, &result, nil, do)
+		err = sendRequest(ctx, s.base+"com.atproto.repo.applyWrites", "", obj{"repo": s.did, "swapCommit": g.head, "writes": batch}, &result, do)
 		if err != nil {
 			return n, err
 		}
@@ -215,6 +208,7 @@ type postEmbed struct {
 	Thumbnail string
 	Items     []postEmbed
 }
+type replyRef struct{ Parent struct{ URI string } }
 type post struct {
 	CID    string
 	Embed  postEmbed
@@ -223,6 +217,7 @@ type post struct {
 	Record struct {
 		Text      string
 		CreatedAt string
+		Reply     *replyRef `json:"reply,omitempty"`
 		Embed     struct {
 			Type  string `json:"$type"`
 			Media struct {
@@ -231,11 +226,6 @@ type post struct {
 		}
 	}
 	ReplyCount int
-}
-
-type branch struct {
-	Post    post
-	Replies []branch
 }
 
 type reply struct {
@@ -292,57 +282,5 @@ func download(ctx context.Context, db *sql.DB, link string, progress report) (th
 	if err != nil {
 		return thread{}, err
 	}
-	return loadThread(ctx, db, uri, progress, scanOptions{})
-}
-
-func crawl(ctx context.Context, db *sql.DB, anchor string, progress report, fresh bool, opt scanOptions) (thread, error) {
-	var t thread
-	queue := []string{anchor}
-	seen, loaded := map[string]bool{}, map[string]bool{}
-	for len(queue) > 0 {
-		uri := queue[0]
-		queue = queue[1:]
-		if loaded[uri] {
-			continue
-		}
-		loaded[uri] = true
-		root, cached, err := getBranch(ctx, db, uri, fresh)
-		if err != nil {
-			return t, err
-		}
-		before := len(t.Replies)
-		if t.Root.URI == "" {
-			t.Root = root.Post
-			seen[uri] = true
-		}
-		var walk func(branch)
-		walk = func(b branch) {
-			if b.Post.ReplyCount > len(b.Replies) {
-				if b.Post.URI == uri {
-					t.Gaps++
-				} else {
-					queue = append(queue, b.Post.URI)
-				}
-			}
-			for _, child := range b.Replies {
-				p := child.Post
-				if p.URI == "" || !strings.HasPrefix(p.Author.DID, "did:") {
-					t.Gaps++
-					continue
-				}
-				if !seen[p.URI] {
-					seen[p.URI] = true
-					opt.publish(t.Root, p)
-					t.Replies = append(t.Replies, makeReply(p, b.Post))
-				}
-				walk(child)
-			}
-		}
-		walk(root)
-		if cached {
-			t.Cached += len(t.Replies) - before
-		}
-		progress.update(fetch, len(t.Replies), 0, fmt.Sprintf("%d replies · %d gaps", len(t.Replies), t.Gaps))
-	}
-	return t, nil
+	return loadThread(ctx, db, uri, progress, false)
 }

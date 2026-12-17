@@ -1,12 +1,9 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -107,47 +104,6 @@ func TestRefreshPreservesReviewAndGuardsLive(t *testing.T) {
 	a.update(ctrlB())
 	if len(a.pending) != 1 || a.ids()[0] != "did:b" {
 		t.Fatal("incorrect confirmation")
-	}
-}
-
-func TestRefreshChecksFourBatchesInOrder(t *testing.T) {
-	var ids []string
-	for i := range 121 {
-		ids = append(ids, fmt.Sprint(i))
-	}
-	tr := warmThread(ids...)
-	byURI := map[string]post{"root": tr.Root}
-	for _, r := range tr.Replies {
-		byURI[r.Post.URI] = r.Post
-	}
-	var active atomic.Int32
-	ready := make(chan struct{})
-	mock(t, func(r *http.Request) *http.Response {
-		n := active.Add(1)
-		defer active.Add(-1)
-		if n > 4 {
-			t.Error("too many requests")
-		}
-		if n == 4 {
-			close(ready)
-		}
-		select {
-		case <-ready:
-		case <-time.After(2 * time.Second):
-			t.Error("sequential refresh")
-			return response(400, "")
-		}
-		var batch []post
-		for _, uri := range r.URL.Query()["uris"] {
-			batch = append(batch, byURI[uri])
-		}
-		data, _ := json.Marshal(obj{"posts": batch})
-		return response(200, string(data))
-	})
-	var published []string
-	_, err := refreshThread(t.Context(), tr, nil, scanOptions{onReply: func(p post) { published = append(published, p.URI) }})
-	if err != nil || strings.Join(published, ",") != strings.Join(ids, ",") {
-		t.Fatal("incorrect publish order", err)
 	}
 }
 

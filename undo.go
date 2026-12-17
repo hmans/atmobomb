@@ -118,7 +118,7 @@ func liveCommand(cmd *cobra.Command, o *options, undo bool, id int64) error {
 	removed, skipped, err := s.undoBlocks(ctx, db, login, entries)
 	cmd.Printf("%d removed · %d skipped\n", removed, skipped)
 	if err != nil {
-		return fmt.Errorf("undo stopped for run #%d. Check atmobomb history --live %d: %w", first.run, first.run, err)
+		return fmt.Errorf("undo stopped for run #%d. Check atmobomb history %d: %w", first.run, first.run, err)
 	}
 	return nil
 }
@@ -176,7 +176,7 @@ func (s sky) undoBlocks(ctx context.Context, db *sql.DB, login loginData, entrie
 			// swapRecord closes the race between the public read and the signed delete.
 			body := obj{"repo": s.did, "collection": blockCollection, "rkey": key, "swapRecord": e.cid}
 			var result obj
-			if err = sendRequest(ctx, s.base+"com.atproto.repo.deleteRecord", "", body, &result, nil, do); err != nil {
+			if err = sendRequest(ctx, s.base+"com.atproto.repo.deleteRecord", "", body, &result, do); err != nil {
 				return removed, skipped, err
 			}
 			status = "undone"

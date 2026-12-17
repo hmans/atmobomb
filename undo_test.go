@@ -182,7 +182,33 @@ func TestLiveUndoCommandCancel(t *testing.T) {
 		var out bytes.Buffer
 		cmd.SetOut(&out)
 		cmd.SetIn(strings.NewReader("\n"))
-		cmd.SetArgs([]string{test.name, "--live", "1", "--account", "me.test"})
+		cmd.SetArgs([]string{test.name, "1", "--account", "me.test"})
+		if err := cmd.Execute(); err != nil || !strings.Contains(out.String(), test.want) {
+			t.Fatal(err, out.String())
+		}
+	}
+}
+
+func TestLocalHistoryFlags(t *testing.T) {
+	mockKeyring(t)
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+		t.Setenv(key, home)
+	}
+	mock(t, func(r *http.Request) *http.Response { t.Fatal("unexpected Bluesky request", r.URL); return nil })
+	db, err := openMirror()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := saveSimulation(db, "did:me", "@me.test", "thread", &simulation{targets: []simulationTarget{{DID: "did:test"}}, ready: 1}); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct{ name, want string }{{"history", "DRY RUN"}, {"undo", "marked undone"}, {"history", "UNDONE"}} {
+		cmd := newCommand()
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetArgs([]string{test.name, "1", "--dry-run", "--account", "me.test"})
 		if err := cmd.Execute(); err != nil || !strings.Contains(out.String(), test.want) {
 			t.Fatal(err, out.String())
 		}

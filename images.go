@@ -170,8 +170,7 @@ func readLibrary(ctx context.Context, db *sql.DB) ([]uint64, error) {
 	return hashes, rows.Err()
 }
 
-// One loader per scan. A single worker owns the URL cache until the
-// thread is complete, then the main scan picks up any remaining images.
+// One URL cache per scan, shared by all direct replies.
 type imageLoader struct {
 	offline     bool
 	db, library *sql.DB
@@ -261,52 +260,4 @@ func demoPicture() picture {
 	pic := picture{Data: buf.Bytes(), Alt: "Offline test card"}
 	_ = pic.fingerprint()
 	return pic
-}
-
-// Do not let a slow CDN stall thread traversal. If the queue fills, finish
-// loads the remaining URLs from the final, filtered thread.
-func (l *imageLoader) streamThread(ctx context.Context, uri string, progress report, opt scanOptions, protected map[string]bool) (thread, error) {
-	if l.feed == nil {
-		return loadThread(ctx, l.db, uri, progress, opt)
-	}
-	worker, cancel := context.WithCancel(ctx)
-	defer cancel()
-	jobs := make(chan picture, 32)
-	done := make(chan struct{})
-	stop := make(chan struct{})
-	go func() {
-		defer close(done)
-		for pic := range jobs {
-			select {
-			case <-stop:
-				return
-			default:
-			}
-			if worker.Err() != nil {
-				return
-			}
-			l.load(worker, &pic)
-		}
-	}()
-	opt.onReply = func(p post) {
-		if protected[p.Author.DID] {
-			return
-		}
-		l.feed.text(p.Record.Text, false)
-		for _, pic := range p.Embed.pictures() {
-			select {
-			case jobs <- pic:
-			default:
-				return
-			}
-		}
-	}
-	t, err := loadThread(ctx, l.db, uri, progress, opt)
-	if err != nil {
-		cancel()
-	}
-	close(stop)
-	close(jobs)
-	<-done
-	return t, err
 }

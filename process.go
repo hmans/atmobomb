@@ -161,7 +161,7 @@ func (a *application) scan() scanned {
 	if err != nil {
 		return scanned{err: err}
 	}
-	t, err := loader.streamThread(ctx, uri, log, scanOptions{cached: a.cached, live: a.mode == modeLive}, g.protected)
+	t, err := loadThread(ctx, db, uri, log, a.cached)
 	if err != nil {
 		return scanned{err: err}
 	}
@@ -184,6 +184,9 @@ func (a *application) analyzeThread(s sky, g graph, t thread, loader *imageLoade
 	t.Excluded = len(t.Replies) - len(replies)
 	t.Replies = replies
 	t.feed = loader.feed
+	for _, r := range replies {
+		t.feed.text(r.Post.Record.Text, false)
+	}
 	if err := loader.finish(ctx, &t, log); err != nil {
 		return scanned{err: err}
 	}
@@ -477,7 +480,7 @@ func (a *application) finishWrite(v written) (tea.Model, tea.Cmd) {
 		return a, tea.Quit
 	}
 	if v.runID > 0 {
-		a.summary += fmt.Sprintf(" · undo with atmobomb undo --live %d", v.runID)
+		a.summary += fmt.Sprintf(" · undo with atmobomb undo %d", v.runID)
 	}
 	return a.finale()
 }

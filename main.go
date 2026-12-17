@@ -72,8 +72,8 @@ func newCommand() *cobra.Command {
 	var o options
 	cmd := &cobra.Command{
 		Use:          "atmobomb [flags] <Bluesky post URL>",
-		Short:        "Review a Bluesky thread and block selected accounts",
-		Long:         "Live by default. Run atmobomb login first. Confirmed blocks are public. Use --dry-run to simulate. OpenRouter can incur charges even in a dry run. Use --local to skip OpenRouter.",
+		Short:        "Review direct replies to a Bluesky post and block selected accounts",
+		Long:         "Review direct replies to the linked post. Live by default. Run atmobomb login first. Confirmed blocks are public. Use --dry-run to simulate. OpenRouter can incur charges even in a dry run. Use --local to skip OpenRouter.",
 		Example:      "  atmobomb --demo\n  atmobomb --dry-run https://bsky.app/profile/bsky.app/post/3n4sxk6gikc2n --local",
 		SilenceUsage: true, SilenceErrors: true,
 		Args: func(cmd *cobra.Command, args []string) error {

@@ -140,37 +140,3 @@ func TestLegacyGraph(t *testing.T) {
 		}
 	}
 }
-
-func TestBranchExpiry(t *testing.T) {
-	db := testDB(t)
-	ctx := t.Context()
-	if err := prepareThreads(ctx, db); err != nil {
-		t.Fatal(err)
-	}
-	calls := 0
-	mock(t, func(r *http.Request) *http.Response {
-		calls++
-		res := response(200, `{"thread":{"post":{"uri":"root","record":{"text":"hello"}}}}`)
-		res.Header = http.Header{"Cache-Control": {"public, max-age=30"}}
-		return res
-	})
-	for i, want := range []bool{false, true, false} {
-		if i == 2 {
-			if _, err := db.Exec("UPDATE branches SET expires=0"); err != nil {
-				t.Fatal(err)
-			}
-		}
-		root, hit, err := getBranch(ctx, db, "root", false)
-		if err != nil || hit != want || root.Post.Record.Text != "hello" {
-			t.Fatal(root, hit, err)
-		}
-	}
-	if calls != 2 {
-		t.Fatal(calls)
-	}
-	for _, header := range []string{"private", "no-store", "no-cache"} {
-		if freshness(http.Header{"Cache-Control": {strings.Join([]string{"public", "max-age=30", header}, ",")}}) != 0 {
-			t.Fatal(header)
-		}
-	}
-}

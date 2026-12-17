@@ -28,16 +28,27 @@ func TestBluesky(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log(trk.read().details)
+}
+
+func TestBlueskyDirectReplies(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	db := testDB(t)
 	tr, err := download(ctx, db, "https://bsky.app/profile/bsky.app/post/3n4sxk6gikc2n", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Log("replies", len(tr.Replies), "gaps", tr.Gaps)
-	cached, err := loadThread(ctx, db, tr.Root.URI, nil, scanOptions{cached: true})
+	for _, r := range tr.Replies {
+		if r.Post.Record.Reply == nil || r.Post.Record.Reply.Parent.URI != tr.Root.URI {
+			t.Fatal("not a direct reply")
+		}
+	}
+	cached, err := loadThread(ctx, db, tr.Root.URI, nil, true)
 	if err != nil || !cached.Snapshot || len(cached.Replies) != len(tr.Replies) {
 		t.Fatal("snapshot mismatch", err)
 	}
-	refreshed, err := loadThread(ctx, db, tr.Root.URI, nil, scanOptions{})
+	refreshed, err := loadThread(ctx, db, tr.Root.URI, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}

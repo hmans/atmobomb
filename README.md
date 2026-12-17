@@ -1,6 +1,6 @@
 # atmobomb
 
-Review Bluesky replies in your terminal and block accounts in bulk.
+Review direct replies to a Bluesky post in your terminal and block accounts in bulk.
 **Live by default.** Confirmed blocks are public. Atmobomb skips people you follow.
 
 ```sh
@@ -66,12 +66,11 @@ With `--cached`, the check uses local data only.
 
 After a simulation, **r** clears the selection and returns to the thread.
 **u** restores the selection and marks the run undone. **q** quits.
-`atmobomb history [ID]` shows local dry runs and their reasons.
-`atmobomb undo [ID]` marks a simulation undone (default is the latest active run).
-Without `--live`, neither history command changes Bluesky.
 
-Use `atmobomb history --live` to find a block run and
-`atmobomb history --live 12` to inspect run 12. `atmobomb undo --live 12`
-asks before removing blocks. Omit the ID for the latest active run.
-Only unchanged records with matching local receipts are eligible.
-After an interruption, repeat the command with the same ID to resume.
+Use `atmobomb history` to find a block run and `atmobomb history 12` to
+inspect run 12. `atmobomb undo 12` asks before removing matching blocks.
+Omit the ID for the latest active run. After an interruption, repeat the
+command with the same ID to resume.
+
+For local simulations, use `atmobomb history --dry-run` and
+`atmobomb undo --dry-run [ID]`. Neither command changes Bluesky.

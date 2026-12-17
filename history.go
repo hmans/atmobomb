@@ -37,16 +37,14 @@ func undoSimulation(db *sql.DB, owner string, id int64) (int64, error) {
 }
 
 func historyCommand(o *options, undo bool) *cobra.Command {
-	cmd := &cobra.Command{Use: "history [ID]", Short: "List dry runs or use --live for confirmed blocks", Args: cobra.MaximumNArgs(1)}
+	cmd := &cobra.Command{Use: "history [ID]", Short: "List confirmed Bluesky blocks or inspect one run", Args: cobra.MaximumNArgs(1)}
+	dryHelp := "show local simulations instead of confirmed blocks"
 	if undo {
 		cmd.Use = "undo [ID]"
-		cmd.Short = "Undo a dry run or use --live to remove confirmed blocks"
+		cmd.Short = "Confirm removal of matching Bluesky blocks (default: latest active run)"
+		dryHelp = "mark a local simulation undone without changing Bluesky"
 	}
-	liveHelp := "show confirmed Bluesky blocks for the signed-in account"
-	if undo {
-		liveHelp = "confirm removal of matching public blocks (default: latest active live run)"
-	}
-	live := cmd.Flags().Bool("live", false, liveHelp)
+	dryRun := cmd.Flags().Bool("dry-run", false, dryHelp)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		var id int64
 		var err error
@@ -56,7 +54,7 @@ func historyCommand(o *options, undo bool) *cobra.Command {
 				return fmt.Errorf("expected a positive run ID")
 			}
 		}
-		if *live {
+		if !*dryRun {
 			return liveCommand(cmd, o, undo, id)
 		}
 		p, err := config(o.path)

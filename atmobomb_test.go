@@ -173,7 +173,7 @@ func TestReview(t *testing.T) {
 
 func TestDownload(t *testing.T) {
 	const root = `{"uri":"at://did:op/app.bsky.feed.post/abc","record":{"text":"root"}}`
-	const child = `{"uri":"at://did:a/app.bsky.feed.post/xyz","author":{"did":"did:a"},"record":{"text":"parent"},"replyCount":1}`
+	const child = `{"uri":"at://did:a/app.bsky.feed.post/xyz","author":{"did":"did:a"},"record":{"text":"parent","reply":{"parent":{"uri":"at://did:op/app.bsky.feed.post/abc"}},"embed":{"$type":"app.bsky.embed.images"}},"replyCount":1}`
 	mock(t, func(r *http.Request) *http.Response {
 		if r.URL.Query().Has("actor") {
 			return response(200, `{"did":"did:op"}`)
@@ -181,10 +181,11 @@ func TestDownload(t *testing.T) {
 		if strings.HasSuffix(r.URL.Query().Get("uri"), "abc") {
 			return response(200, `{"thread":{"post":`+root+`,"replies":[{"post":`+child+`},{"post":`+child+`}]}}`)
 		}
-		return response(200, `{"thread":{"post":`+child+`,"replies":[{"post":{"uri":"at://did:b/app.bsky.feed.post/q","author":{"did":"did:b"},"record":{"embed":{"$type":"app.bsky.embed.images"}}}}]}}`)
+		t.Fatal("requested nested reply", r.URL)
+		return nil
 	})
 	tr, err := download(context.Background(), testDB(t), "https://bsky.app/profile/example.org/post/abc", nil)
-	if err != nil || len(tr.Replies) != 2 || !tr.Replies[1].Media || tr.Replies[1].Parent != "parent" {
+	if err != nil || len(tr.Replies) != 1 || !tr.Replies[0].Media || tr.Replies[0].Parent != "root" {
 		t.Fatal(tr, err)
 	}
 }
