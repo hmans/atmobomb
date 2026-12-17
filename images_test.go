@@ -36,7 +36,14 @@ func TestImageReview(t *testing.T) {
 		}
 		sample.Replies = append(sample.Replies, r)
 	}
-	if err = p.prepareImages(t.Context(), db, db, &sample, nil); err != nil {
+	prepare := func() error {
+		loader, err := p.newImageLoader(t.Context(), db, db, nil)
+		if err != nil {
+			return err
+		}
+		return loader.finish(t.Context(), &sample, nil)
+	}
+	if err = prepare(); err != nil {
 		t.Fatal(err)
 	}
 	m := review{p: p, library: db, list: p.candidates(sample, false), w: 80, h: 24}
@@ -49,7 +56,7 @@ func TestImageReview(t *testing.T) {
 	if _, err := db.Exec("INSERT INTO memes VALUES(?,unixepoch())", int64(m.currentPhoto().Hash)); err != nil {
 		t.Fatal(err)
 	}
-	if err = p.prepareImages(t.Context(), db, db, &sample, nil); err != nil {
+	if err = prepare(); err != nil {
 		t.Fatal(err)
 	}
 	if requests != 1 || !sample.Replies[1].Pictures[0].Known || !strings.Contains(p.candidates(sample, false)[0].reason, "Known meme") {

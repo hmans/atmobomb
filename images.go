@@ -111,7 +111,7 @@ func fetchImage(ctx context.Context, src string, maxDim int) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func (pic *picture) load(ctx context.Context, cache *sql.DB, opt imageOptions) error {
+func (pic *picture) load(ctx context.Context, cache *sql.DB, opt imageOptions, feed *scanFeed) error {
 	key := sha256.Sum256([]byte(fmt.Sprintf("%d:%s", opt.MaxDimension, pic.URL)))
 	if opt.Cache {
 		err := cache.QueryRowContext(ctx, "SELECT data FROM pictures WHERE hash=?", key[:]).Scan(&pic.Data)
@@ -131,14 +131,15 @@ func (pic *picture) load(ctx context.Context, cache *sql.DB, opt imageOptions) e
 			}
 		}
 	}
-	return pic.fingerprint()
+	return pic.fingerprint(feed)
 }
 
-func (pic *picture) fingerprint() error {
+func (pic *picture) fingerprint(feed *scanFeed) error {
 	img, err := jpeg.Decode(bytes.NewReader(pic.Data))
 	if err != nil {
 		return err
 	}
+	feed.picture(img)
 	hash, err := goimagehash.PerceptionHash(img)
 	if err == nil {
 		pic.Hash = hash.GetHash()
@@ -165,17 +166,57 @@ func readLibrary(ctx context.Context, db *sql.DB) ([]uint64, error) {
 	return hashes, rows.Err()
 }
 
-func (p policy) prepareImages(ctx context.Context, db, library *sql.DB, t *thread, progress report) error {
+// One loader per scan. A single worker owns the URL cache until the
+// thread is complete, then the main scan picks up any remaining images.
+type imageLoader struct {
+	db, library *sql.DB
+	opt         imageOptions
+	feed        *scanFeed
+	known       []uint64
+	unique      map[string]picture
+}
+
+func (p policy) newImageLoader(ctx context.Context, db, library *sql.DB, feed *scanFeed) (*imageLoader, error) {
 	_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS pictures(hash BLOB PRIMARY KEY,data BLOB NOT NULL,created INTEGER NOT NULL);
  DELETE FROM pictures WHERE created<unixepoch()-604800;`)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	known, err := readLibrary(ctx, library)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	unique := map[string]picture{}
+	return &imageLoader{db: db, library: library, opt: p.Images, feed: feed, known: known, unique: make(map[string]picture)}, nil
+}
+
+func (l *imageLoader) load(ctx context.Context, pic *picture) {
+	if prior, ok := l.unique[pic.URL]; ok {
+		pic.Data, pic.Hash, pic.Known = prior.Data, prior.Hash, prior.Known
+		return
+	}
+	if err := pic.load(ctx, l.db, l.opt, l.feed); err != nil {
+		pic.Data = nil
+	} else {
+		if l.opt.Similarity.Enabled {
+			for _, h := range l.known {
+				if similar(pic.Hash, h, l.opt.Similarity.Distance) {
+					pic.Known = true
+					break
+				}
+			}
+		}
+		if l.feed != nil && l.opt.Enabled {
+			var name string
+			digest := fmt.Sprintf("%x", sha256.Sum256(pic.Data))
+			if err := l.library.QueryRowContext(ctx, "SELECT name FROM meme_labels WHERE digest=?", digest).Scan(&name); err == nil {
+				l.feed.text(name, true)
+			}
+		}
+	}
+	l.unique[pic.URL] = *pic
+}
+
+func (l *imageLoader) finish(ctx context.Context, t *thread, progress report) error {
 	total, done := 0, 0
 	for _, r := range t.Replies {
 		total += len(r.Pictures)
@@ -186,23 +227,9 @@ func (p policy) prepareImages(ctx context.Context, db, library *sql.DB, t *threa
 				return ctx.Err()
 			}
 			pic := &t.Replies[i].Pictures[j]
-			progress.update(analyze, done, total, fmt.Sprintf("Image %d / %d", done+1, total))
+			progress.update(fetch, done, total, fmt.Sprintf("Image %d / %d", done+1, total))
 			done++
-			if prior, ok := unique[pic.URL]; ok {
-				pic.Data, pic.Hash, pic.Known = prior.Data, prior.Hash, prior.Known
-				continue
-			}
-			if err := pic.load(ctx, db, p.Images); err != nil {
-				pic.Data = nil
-			} else if p.Images.Similarity.Enabled {
-				for _, h := range known {
-					if similar(pic.Hash, h, p.Images.Similarity.Distance) {
-						pic.Known = true
-						break
-					}
-				}
-			}
-			unique[pic.URL] = *pic
+			l.load(ctx, pic)
 		}
 	}
 	return nil
@@ -227,6 +254,54 @@ func demoPicture() picture {
 	var buf bytes.Buffer
 	_ = jpeg.Encode(&buf, card, nil)
 	pic := picture{Data: buf.Bytes(), Alt: "Offline test card"}
-	_ = pic.fingerprint()
+	_ = pic.fingerprint(nil)
 	return pic
+}
+
+// Do not let a slow CDN stall thread traversal. If the queue fills, finish
+// loads the remaining URLs from the final, filtered thread.
+func (l *imageLoader) streamThread(ctx context.Context, uri string, progress report, opt scanOptions, protected map[string]bool) (thread, error) {
+	if l.feed == nil {
+		return loadThread(ctx, l.db, uri, progress, opt)
+	}
+	worker, cancel := context.WithCancel(ctx)
+	defer cancel()
+	jobs := make(chan picture, 32)
+	done := make(chan struct{})
+	stop := make(chan struct{})
+	go func() {
+		defer close(done)
+		for pic := range jobs {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if worker.Err() != nil {
+				return
+			}
+			l.load(worker, &pic)
+		}
+	}()
+	opt.onReply = func(p post) {
+		if protected[p.Author.DID] {
+			return
+		}
+		l.feed.text(p.Record.Text, false)
+		for _, pic := range p.Embed.pictures() {
+			select {
+			case jobs <- pic:
+			default:
+				return
+			}
+		}
+	}
+	t, err := loadThread(ctx, l.db, uri, progress, opt)
+	if err != nil {
+		cancel()
+	}
+	close(stop)
+	close(jobs)
+	<-done
+	return t, err
 }

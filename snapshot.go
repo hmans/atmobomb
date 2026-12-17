@@ -10,7 +10,16 @@ import (
 	"time"
 )
 
-type scanOptions struct{ cached, live bool }
+type scanOptions struct {
+	cached, live bool
+	onReply      func(post)
+}
+
+func (opt scanOptions) publish(root, p post) {
+	if opt.onReply != nil && root.URI != "" && p.URI != root.URI && p.Author.DID != root.Author.DID {
+		opt.onReply(p)
+	}
+}
 
 const retainFor = 7 * 24 * time.Hour
 
@@ -84,6 +93,9 @@ func loadThread(ctx context.Context, db *sql.DB, uri string, progress report, op
 	}
 	if opt.cached && !opt.live {
 		progress.update(fetch, 0, 0, fmt.Sprintf("%d cached replies", old.Cached))
+		for _, r := range old.Replies {
+			opt.publish(old.Root, r.Post)
+		}
 		return old, nil
 	}
 	if err = prepareThreads(ctx, db); err != nil {
@@ -92,9 +104,9 @@ func loadThread(ctx context.Context, db *sql.DB, uri string, progress report, op
 	var t thread
 	started := time.Now().Unix()
 	if old.Snapshot && !opt.live {
-		t, err = refreshThread(ctx, old, progress)
+		t, err = refreshThread(ctx, old, progress, opt)
 	} else {
-		t, err = crawl(ctx, db, uri, progress, true)
+		t, err = crawl(ctx, db, uri, progress, true, opt)
 	}
 	if err != nil {
 		return thread{}, err
@@ -106,7 +118,7 @@ func loadThread(ctx context.Context, db *sql.DB, uri string, progress report, op
 // Bluesky does not expose a per-thread change cursor. Check *all* known
 // posts in batches, since new grandchildren do not change the root count.
 // Only request child lists for changed parents or newly discovered branches.
-func refreshThread(ctx context.Context, old thread, progress report) (thread, error) {
+func refreshThread(ctx context.Context, old thread, progress report, opt scanOptions) (thread, error) {
 	ids := []string{old.Root.URI}
 	prior := map[string]post{old.Root.URI: old.Root}
 	children := map[string][]string{}
@@ -129,6 +141,13 @@ func refreshThread(ctx context.Context, old thread, progress report) (thread, er
 		for _, p := range res.Posts {
 			if _, ok := prior[p.URI]; ok && strings.HasPrefix(p.Author.DID, "did:") {
 				current[p.URI] = p
+			}
+		}
+		// The root may be last in the first response. Publish only validated
+		// posts, without waiting for later batches or replaying stale snapshots.
+		for _, id := range ids[i:end] {
+			if p, ok := current[id]; ok {
+				opt.publish(current[old.Root.URI], p)
 			}
 		}
 		progress.update(fetch, end, len(ids), fmt.Sprintf("Checked %d / %d", end, len(ids)))
@@ -180,6 +199,9 @@ func refreshThread(ctx context.Context, old thread, progress report) (thread, er
 				continue
 			}
 			seen[p.URI] = true
+			if checked, ok := current[p.URI]; !ok || checked.CID != p.CID {
+				opt.publish(t.Root, p)
+			}
 			if prev, ok := prior[p.URI]; ok && prev.CID == p.CID {
 				t.Cached++
 			}

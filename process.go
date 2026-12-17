@@ -108,6 +108,8 @@ type application struct {
 	remaining              int
 	radius, velocity       float64
 	progress               tracker
+	feed                   scanFeed
+	demoFeed               sync.Once
 	summary                string
 	err                    error
 }
@@ -145,17 +147,19 @@ func (a *application) scan() tea.Msg {
 	if err != nil {
 		return scanned{err: err}
 	}
-	t, err := loadThread(ctx, db, uri, log, scanOptions{cached: a.cached, live: a.mode == modeLive})
+	var feed *scanFeed
+	if !a.still {
+		feed = &a.feed
+	}
+	loader, err := a.p.newImageLoader(ctx, db, a.db, feed)
 	if err != nil {
 		return scanned{err: err}
 	}
-	g.protected[t.Root.Author.DID] = true
-	replies := t.Replies[:0]
-	for _, r := range t.Replies {
-		if !g.protected[r.Post.Author.DID] {
-			replies = append(replies, r)
-		}
+	t, err := loader.streamThread(ctx, uri, log, scanOptions{cached: a.cached, live: a.mode == modeLive}, g.protected)
+	if err != nil {
+		return scanned{err: err}
 	}
+	replies := t.unprotectedReplies(g.protected)
 	detail := fmt.Sprintf("%d found · %d excluded", len(t.Replies), len(t.Replies)-len(replies))
 	if t.Cached > 0 && t.Cached < len(t.Replies) {
 		detail = fmt.Sprintf("%d unchanged · %d new/edited", t.Cached, len(t.Replies)-t.Cached)
@@ -163,18 +167,31 @@ func (a *application) scan() tea.Msg {
 	if t.Snapshot || t.Cached == len(t.Replies) && t.Cached > 0 {
 		detail = fmt.Sprintf("%d cached · %d excluded", t.Cached, len(t.Replies)-len(replies))
 	}
-	log(fetch, 0, 0, detail)
 	t.Replies = replies
-	if err = a.p.prepareImages(ctx, db, a.db, &t, log); err != nil {
+	t.feed = feed
+	if err = loader.finish(ctx, &t, log); err != nil {
 		return scanned{err: err}
 	}
+	log(fetch, 0, 0, detail)
+	groups := a.p.Images.prepareGroups(ctx, a.db, &t)
 	log(analyze, 0, len(replies), fmt.Sprintf("0 / %d replies", len(replies)))
 	err = a.p.analyze(ctx, db, a.meter, &t, a.key, log)
 	if err == nil {
-		a.p.Images.organize(ctx, a.db, a.meter, a.key, &t, log)
+		a.p.Images.organize(ctx, a.db, a.meter, a.key, &t, groups, log)
 		err = ctx.Err()
 	}
 	return scanned{s, t, err}
+}
+
+func (t *thread) unprotectedReplies(protected map[string]bool) []reply {
+	protected[t.Root.Author.DID] = true
+	replies := t.Replies[:0]
+	for _, r := range t.Replies {
+		if !protected[r.Post.Author.DID] {
+			replies = append(replies, r)
+		}
+	}
+	return replies
 }
 
 func (a *application) finishScan(result scanned) (tea.Model, tea.Cmd) {
@@ -231,6 +248,17 @@ func (a *application) demo(elapsed time.Duration) {
 			a.progress.record(i, 0, 0, d)
 			a.progress.record(i+1, 0, 0, "")
 		}
+	}
+	if !a.still && elapsed >= 1650*time.Millisecond {
+		a.demoFeed.Do(func() {
+			for _, r := range demoThread().Replies {
+				a.feed.text(r.Post.Record.Text, false)
+				for _, pic := range r.Pictures {
+					a.feed.text(pic.Meme.Name, true)
+					_ = pic.fingerprint(&a.feed)
+				}
+			}
+		})
 	}
 	if elapsed >= 2200*time.Millisecond {
 		n := min(5, int((elapsed-2200*time.Millisecond)/(325*time.Millisecond)))

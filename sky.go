@@ -224,6 +224,7 @@ type reply struct {
 }
 
 type thread struct {
+	feed       *scanFeed
 	MemeStatus string
 	Snapshot   bool
 	Synced     int64
@@ -264,7 +265,7 @@ func download(ctx context.Context, db *sql.DB, link string, progress report) (th
 	return loadThread(ctx, db, uri, progress, scanOptions{})
 }
 
-func crawl(ctx context.Context, db *sql.DB, anchor string, progress report, fresh bool) (thread, error) {
+func crawl(ctx context.Context, db *sql.DB, anchor string, progress report, fresh bool, opt scanOptions) (thread, error) {
 	var t thread
 	queue := []string{anchor}
 	seen, loaded := map[string]bool{}, map[string]bool{}
@@ -301,6 +302,7 @@ func crawl(ctx context.Context, db *sql.DB, anchor string, progress report, fres
 				}
 				if !seen[p.URI] {
 					seen[p.URI] = true
+					opt.publish(t.Root, p)
 					t.Replies = append(t.Replies, makeReply(p, b.Post))
 				}
 				walk(child)

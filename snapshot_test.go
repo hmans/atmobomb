@@ -32,6 +32,7 @@ func TestThreadIncremental(t *testing.T) {
 		}
 		return response(200, string(buf))
 	}
+	var published []string
 	stage := 0
 	calls := 0
 	mock(t, func(r *http.Request) *http.Response {
@@ -54,6 +55,9 @@ func TestThreadIncremental(t *testing.T) {
 		case stage == 0 && q.Get("uri") == "root":
 			return endpoint(obj{"thread": branch{root, []branch{{parent, []branch{{Post: leaf}}}}}})
 		case stage == 2 && q.Get("uri") == "leaf" && q.Get("depth") == "1":
+			if strings.Join(published, ",") != "parent,leaf" {
+				t.Fatal("missing preview during refresh", published)
+			}
 			return endpoint(obj{"thread": branch{leaf, []branch{{Post: newPost}}}})
 		}
 		t.Fatal("unexpected branch request", r.URL)
@@ -75,7 +79,7 @@ func TestThreadIncremental(t *testing.T) {
 	}
 	// Even a snapshot created in the same second must check nested replies.
 	stage = 2
-	if tr := load(scanOptions{}); len(tr.Replies) != 3 || tr.Replies[2].Parent != "leaf" || tr.Cached != 2 || calls != 3 {
+	if tr := load(scanOptions{onReply: func(p post) { published = append(published, p.URI) }}); len(tr.Replies) != 3 || strings.Join(published, ",") != "parent,leaf,new" || tr.Replies[2].Parent != "leaf" || tr.Cached != 2 || calls != 3 {
 		t.Fatal(tr, calls)
 	}
 	stage = 3

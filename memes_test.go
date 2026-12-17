@@ -56,11 +56,18 @@ func TestAutomaticMemes(t *testing.T) {
 	})
 	for _, key := range []string{"fake", "", "fake"} {
 		sample := memeSample()
-		groups := p.Images.cluster(t.Context(), &sample)
+		sample.feed = &scanFeed{}
+		groups := p.Images.prepareGroups(t.Context(), db, &sample)
+		if key == "" && len(sample.feed.names) == 0 {
+			t.Fatal("cached names unavailable before scoring")
+		}
 		if len(groups) != 2 || len(groups[0].pics) != 3 {
 			t.Fatal("wrong cluster order")
 		}
-		p.Images.organize(t.Context(), db, b, key, &sample, nil)
+		p.Images.organize(t.Context(), db, b, key, &sample, groups, nil)
+		if len(sample.feed.names) != 2 {
+			t.Fatal("missing meme particles")
+		}
 		m := review{p: p, w: 80, h: 24, mode: modeDemo, list: p.candidates(sample, false), thumbnails: &thumbnailStrip{}}
 		m.indexMemes(sample.MemeStatus)
 		if m.showMemes || len(m.memes) != 1 || len(m.memes[0].members) != 4 || len(m.memes[0].accounts) != 2 || len(m.selected) != 0 || m.list[0].score != 0 {
@@ -138,7 +145,7 @@ func TestMemeFallback(t *testing.T) {
 				return response(200, "{}")
 			})
 			sample := memeSample()
-			p.Images.organize(t.Context(), db, b, key, &sample, nil)
+			p.Images.organize(t.Context(), db, b, key, &sample, p.Images.prepareGroups(t.Context(), db, &sample), nil)
 			if sample.Replies[0].Pictures[0].Group == "" {
 				t.Fatal("local grouping missing")
 			}

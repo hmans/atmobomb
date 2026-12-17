@@ -158,10 +158,12 @@ func (a *application) particleScreen(rows []string, seconds float64) tea.View {
 		return view
 	}
 	var field []blastPixel
+	var flights map[int]fragment
 	palette := falloutColors
 	switch a.phase {
 	case scanning:
 		field = fallout(a.w, a.h, seconds, 1)
+		flights = a.feed.flights(a.w, a.h, seconds)
 	case countdown, writing:
 		if a.phase == writing {
 			seconds += a.started.Sub(a.countdownStart).Seconds()
@@ -212,7 +214,8 @@ func (a *application) particleScreen(rows []string, seconds float64) tea.View {
 			x := ansi.StringWidth(line[:start])
 			offset := y*a.w + x
 			out.WriteString(line[last:start])
-			out.WriteString(renderPixels(field[offset:offset+end-start], end-start, palette)[0])
+			background := renderPixels(field[offset:offset+end-start], end-start, palette)[0]
+			out.WriteString(flights[y].paint(background, x, end-start))
 			last = end
 		}
 		out.WriteString(line[last:])

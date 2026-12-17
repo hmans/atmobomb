@@ -191,6 +191,7 @@ func (p policy) analyze(ctx context.Context, db *sql.DB, b *meter, t *thread, ke
 			} else {
 				r.Scores = scores
 			}
+			t.feed.text(r.Post.Record.Text, false)
 			mu.Lock()
 			done++
 			progress.update(analyze, done, len(t.Replies), fmt.Sprintf("%d / %d replies", done, len(t.Replies)))

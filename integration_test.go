@@ -51,7 +51,11 @@ func TestBluesky(t *testing.T) {
 			continue
 		}
 		tr.Replies = tr.Replies[i : i+1]
-		if err = p.prepareImages(ctx, db, db, &tr, nil); err != nil {
+		loader, err := p.newImageLoader(ctx, db, db, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = loader.finish(ctx, &tr, nil); err != nil {
 			t.Fatal(err)
 		}
 		if len(tr.Replies[0].Pictures[0].Data) == 0 {

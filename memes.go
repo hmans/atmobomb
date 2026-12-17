@@ -130,12 +130,25 @@ func (opt imageOptions) cachedLabels(ctx context.Context, db *sql.DB, groups []*
 	return rows.Err()
 }
 
+// Read local names before scoring. Paid requests still wait for moderation.
+func (opt imageOptions) prepareGroups(ctx context.Context, db *sql.DB, t *thread) []*visualGroup {
+	groups := opt.cluster(ctx, t)
+	if !opt.Enabled || len(groups) == 0 {
+		return groups
+	}
+	if err := opt.cachedLabels(ctx, db, groups); err != nil {
+		t.MemeStatus = "Meme cache unavailable"
+		return groups
+	}
+	for _, g := range groups {
+		t.feed.text(g.label.Name, true)
+	}
+	return groups
+}
+
 // Run after moderation so optional names cannot crowd out rule scoring.
 // Only one batch is in flight. Its full reservation must fit both budgets.
-func (opt imageOptions) nameGroups(ctx context.Context, db *sql.DB, b *meter, key string, groups []*visualGroup, progress report) string {
-	if err := opt.cachedLabels(ctx, db, groups); err != nil {
-		return "Meme cache unavailable"
-	}
+func (opt imageOptions) nameGroups(ctx context.Context, db *sql.DB, b *meter, key string, groups []*visualGroup, progress report, feed *scanFeed) string {
 	var pending []*visualGroup
 	for _, g := range groups {
 		if g.label.title() == "" {
@@ -172,6 +185,7 @@ func (opt imageOptions) nameGroups(ctx context.Context, db *sql.DB, b *meter, ke
 			if templateKey(g.label.Name) == "" {
 				g.label.Name = ""
 			}
+			feed.text(g.label.Name, true)
 			_, err = db.ExecContext(ctx, "INSERT OR REPLACE INTO meme_labels VALUES(?,?,?,?)", g.digest, int64(g.first().Hash), g.label.Name, g.label.Description)
 			if err != nil {
 				return "Meme cache write failed"
@@ -181,13 +195,12 @@ func (opt imageOptions) nameGroups(ctx context.Context, db *sql.DB, b *meter, ke
 	return ""
 }
 
-func (opt imageOptions) organize(ctx context.Context, db *sql.DB, b *meter, key string, t *thread, progress report) {
-	groups := opt.cluster(ctx, t)
+func (opt imageOptions) organize(ctx context.Context, db *sql.DB, b *meter, key string, t *thread, groups []*visualGroup, progress report) {
 	if len(groups) == 0 {
 		return
 	}
-	if opt.Enabled {
-		t.MemeStatus = opt.nameGroups(ctx, db, b, key, groups, progress)
+	if opt.Enabled && t.MemeStatus == "" {
+		t.MemeStatus = opt.nameGroups(ctx, db, b, key, groups, progress, t.feed)
 	}
 	for _, g := range groups {
 		id := g.digest
