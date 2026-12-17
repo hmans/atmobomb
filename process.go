@@ -398,9 +398,7 @@ func (a *application) animate(now time.Time) (tea.Model, tea.Cmd) {
 		if a.burst.IsZero() {
 			return a, tea.Quit
 		}
-		if age.Seconds() >= windup {
-			a.radius, a.velocity = shock.Update(a.radius, a.velocity, 1)
-		}
+		a.radius, a.velocity = shock.Update(a.radius, a.velocity, 1)
 		if age >= 1850*time.Millisecond {
 			return a, tea.Quit
 		}
@@ -421,7 +419,7 @@ func (a *application) animate(now time.Time) (tea.Model, tea.Cmd) {
 
 func (a *application) finale() (tea.Model, tea.Cmd) {
 	a.phase = complete
-	if a.still || a.mode == modeDry {
+	if a.still {
 		return a, tea.Quit
 	}
 	a.burst = time.Now()

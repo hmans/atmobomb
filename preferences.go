@@ -22,7 +22,7 @@ func loadPreferences(db *sql.DB, owner string) (map[string]string, error) {
 func (m *review) selectSuggestions() {
 	m.selected = make(map[int]bool)
 	for i, c := range m.list {
-		if c.suggested() {
+		if !c.safe && c.suggested() {
 			m.selected[i] = true
 		}
 	}
@@ -100,13 +100,13 @@ func (m *review) setPreference(pic *picture, action string) {
 }
 
 // Selection, cursor and meme references use row indices. Move them with
-// their accounts if a preference changes the primary offense.
+// their accounts when ratings break ties between identical scores.
 func (m *review) regroup() {
 	old := map[string]int{}
 	for i, c := range m.list {
 		old[c.did] = i
 	}
-	m.p.groupAccounts(m.list)
+	rankAccounts(m.list)
 	moved := make([]int, len(m.list))
 	selected := map[int]bool{}
 	for i, c := range m.list {

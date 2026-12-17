@@ -51,7 +51,7 @@ action = "suggest"
 	if strings.Contains(view, "unused-icon") {
 		t.Fatal("obsolete icon in review")
 	}
-	for _, want := range []string{"Threat of violence 99%", "THREAT", "+3", "MEME", "×2 accounts"} {
+	for _, want := range []string{"Threat of violence 99%", "█████", "+3", "Silence Brand", "×2 accounts"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("missing %s: %s", want, view)
 		}
@@ -111,12 +111,12 @@ func TestImageOrder(t *testing.T) {
 		}
 	}
 	list := p.candidates(sample, false)
-	if list[0].did != "1" || list[0].suggested() {
+	if list[0].did != "0" || list[0].suggested() {
 		t.Fatal("frequency changed selection or sort order")
 	}
 }
 
-func TestGroupByOffense(t *testing.T) {
+func TestRankByHighestRule(t *testing.T) {
 	p, _ := embeddedPolicy()
 	var sample thread
 	add := func(handle, rule string, score float64) {
@@ -135,7 +135,7 @@ func TestGroupByOffense(t *testing.T) {
 	if len(m.list) != 4 {
 		t.Fatal("duplicate account")
 	}
-	for i, want := range []string{"second", "fourth", "first", "third"} {
+	for i, want := range []string{"third", "fourth", "first", "second"} {
 		c := m.list[i]
 		if c.did != want {
 			t.Fatal(i, c.did)
@@ -147,14 +147,14 @@ func TestGroupByOffense(t *testing.T) {
 			if len(rows) != min(h, len(m.list)) || !strings.Contains(view, "❯ [ ] @"+want) {
 				t.Fatal(view)
 			}
-			if strings.Count(view, "@") != len(rows) || !strings.Contains(view, ansi.Strip(c.badge())) {
+			if strings.Count(view, "@") != len(rows) || !strings.Contains(view, ansi.Strip(c.indicator())) {
 				t.Fatal(view)
 			}
 		}
 	}
 	m.selectSuggestions()
 	m.confirmSelection()
-	if strings.Join(m.ids(), ",") != "second,fourth,first,third" {
+	if strings.Join(m.ids(), ",") != "third,fourth,first,second" {
 		t.Fatal(m.ids())
 	}
 }
@@ -182,15 +182,19 @@ func TestPreferenceMovesAccountWithSelection(t *testing.T) {
 	}
 }
 
-func TestGroupLabels(t *testing.T) {
-	for id, want := range map[string]string{
-		"image:hash": "IMAGE", "image:name:example": "MEME", "images": "IMAGE",
-		"manual": "REVIEW", "other": "OTHER", "rule:custom": "INSULT",
-	} {
-		group := offense{id: id, title: "Insulting comments"}
-		got := ansi.Strip(group.badge())
-		if strings.TrimSpace(got) != want || ansi.StringWidth(got) != 6 {
-			t.Errorf("%s: got %q, want %q in six columns", id, got, want)
+func TestRuleScale(t *testing.T) {
+	p, _ := embeddedPolicy()
+	sample := demoThread()
+	sample.Replies[0].Scores = nil
+	sample.Replies[1].Scores = map[string]float64{"violence": .12}
+	sample.Replies[3].Scores = map[string]float64{"ai_hostility": .64}
+	list := p.candidates(sample, true)
+	if list[0].handle != "pixel.example" || list[0].suggested() || list[0].peak != .64 || list[1].peak != .03 || list[1].suggested() {
+		t.Fatal("used image category or changed threshold")
+	}
+	for i, want := range []string{"███··", "·····", "  —  "} {
+		if got := ansi.Strip(list[i].indicator()); got != want {
+			t.Fatalf("%d: %q", i, got)
 		}
 	}
 }

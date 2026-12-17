@@ -74,11 +74,15 @@ func TestBlockGuard(t *testing.T) {
 				t.Fatal(r.URL)
 				return nil
 			})
-			ids := []string{"did:me", "did:followed", "did:blocked"}
+			db := testDB(t)
+			if _, err := db.Exec("INSERT INTO safe_accounts VALUES('did:me','did:safe','old.handle')"); err != nil {
+				t.Fatal(err)
+			}
+			ids := []string{"did:me", "did:followed", "did:blocked", "did:safe"}
 			if test != "all protected" {
 				ids = append(ids, "did:ok", "did:ok")
 			}
-			n, err := (sky{"https://example.test/", "did:me"}).block(context.Background(), testDB(t), "password", ids, nil)
+			n, err := (sky{"https://example.test/", "did:me"}).block(context.Background(), db, "password", ids, nil)
 			wantWrites, wantCount := 0, 0
 			if test == "success" || test == "changed commit" {
 				wantWrites = 1

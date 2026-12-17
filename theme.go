@@ -74,34 +74,19 @@ func ruleLine(w int) string { return muted.Render(strings.Repeat("─", w)) }
 
 var badRating = accent.Render("BAD")
 
-// Group colors identify categories, independent of confidence or selection.
-var groupColors = []string{"#FF977D", "#FFD485", "#C6A0FF", "#83CAFF", "#97E6AD", "#FFA4D3"}
-
-func (o offense) badge() string {
-	tag, color := "REVIEW", "#ADB2CA"
-	switch {
-	case strings.HasPrefix(o.id, "rule:"):
-		color = groupColors[o.order%len(groupColors)]
-		switch o.id {
-		case "rule:death_wish":
-			tag = "DEATH"
-		case "rule:violence":
-			tag = "THREAT"
-		case "rule:ai_hostility":
-			tag = "AI"
-		default:
-			tag = "RULE"
-			words := strings.FieldsFunc(o.title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-			if len(words) > 0 {
-				tag = ansi.Truncate(strings.ToUpper(words[0]), 6, "")
-			}
-		}
-	case strings.HasPrefix(o.id, "image:name:"):
-		tag, color = "MEME", "#97E6AD"
-	case o.id == "images", strings.HasPrefix(o.id, "image:"):
-		tag, color = "IMAGE", "#83CAFF"
-	case o.id == "other":
-		tag = "OTHER"
+func (c candidate) indicator() string {
+	if c.safe {
+		return mint.Render("SAFE ")
 	}
-	return lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Render(fit(tag, 6))
+	if !c.scored {
+		return muted.Render("  —  ")
+	}
+	level := min(5, max(0, int(c.peak*5+.5)))
+	style := mint
+	if level >= 4 {
+		style = accent
+	} else if level >= 2 {
+		style = gold
+	}
+	return style.Render(strings.Repeat("█", level)) + muted.Render(strings.Repeat("·", 5-level))
 }

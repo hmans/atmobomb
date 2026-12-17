@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -65,30 +66,52 @@ func (m review) bubbleBath(w, n int) []string {
 	return isotope(w-2, height, m.beat, activity(n, len(m.list)))
 }
 
-func (a *application) countdownView() tea.View {
+// Mirror the moving stripes so their ends stay equally far from the digit.
+func countdownStripe(width, beat int) string {
+	var left, right strings.Builder
+	for x := range width / 2 {
+		slash := (x+beat/2)%4 < 2
+		if slash {
+			left.WriteRune('╱')
+		} else {
+			left.WriteByte(' ')
+		}
+		if (width/2-1-x+beat/2)%4 < 2 {
+			right.WriteRune('╲')
+		} else {
+			right.WriteByte(' ')
+		}
+	}
+	return left.String() + right.String()
+}
+
+func (a *application) countdownView(elapsed time.Duration) tea.View {
 	w := a.width()
-	center := func(s string) string { return strings.Repeat(" ", max(0, (w-ansi.StringWidth(s))/2)) + s }
-	title := fmt.Sprintf("SIMULATION · %d selected", len(a.pending))
+	rows := make([]string, a.h)
+	center := func(text string) string {
+		text = ansi.Truncate(text, w, "…")
+		return strings.Repeat(" ", (w-ansi.StringWidth(text))/2) + accent.Render(text)
+	}
+	mode := "SIMULATION"
 	if a.mode == modeLive {
-		title = fmt.Sprintf("LIVE · %d selected", len(a.pending))
+		mode = "LIVE"
 	}
-	rows := []string{a.header(fmt.Sprintf("T−0%d", a.remaining)), center(hazard.Render(" " + title + " "))}
-	if a.h >= 14 {
-		rows = append(rows, striped(w, a.beat))
+	title := fmt.Sprintf("%s · %d selected", mode, len(a.pending))
+	if a.mode == modeLive && a.owner != "" && ansi.StringWidth(title+a.owner)+3 <= w {
+		title = clean(a.owner) + " · " + title
 	}
+	rows[0] = center(title)
+	rows[a.h-1] = center("esc abort   q quit")
+
 	digits := [4][5]int{{}, {4, 12, 4, 4, 14}, {30, 1, 14, 16, 31}, {30, 1, 14, 1, 30}}
-	scale := 1
-	if a.h >= 20 {
-		scale = 2
+	scale := min(3, max(1, (a.h-8)/5), w/10)
+	top := (a.h - 5*scale) / 2
+	if top >= 3 {
+		stripe := center(countdownStripe(min(w, 10*scale+24), a.beat))
+		rows[top-2] = stripe
+		rows[top+5*scale+1] = stripe
 	}
-	if a.h >= 28 {
-		scale = 3
-	}
-	top := max(0, (a.h-len(rows)-5*scale-3)/2)
-	for range top {
-		rows = append(rows, "")
-	}
-	for _, bits := range digits[a.remaining] {
+	for y, bits := range digits[a.remaining] {
 		var line strings.Builder
 		for x := range 5 {
 			pixel := " "
@@ -97,12 +120,10 @@ func (a *application) countdownView() tea.View {
 			}
 			line.WriteString(strings.Repeat(pixel, scale*2))
 		}
-		for range scale {
-			rows = append(rows, center(accent.Render(line.String())))
+		rendered := center(line.String())
+		for j := range scale {
+			rows[top+y*scale+j] = rendered
 		}
 	}
-	if a.h >= 14 {
-		rows = append(rows, "", striped(w, a.beat))
-	}
-	return a.screen(a.footer(rows, center(gold.Render("esc abort   q quit"))))
+	return a.particleScreen(rows, elapsed.Seconds())
 }

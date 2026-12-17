@@ -12,7 +12,7 @@ import (
 
 func (a *application) View() tea.View {
 	if a.phase == countdown {
-		return a.countdownView()
+		return a.countdownView(time.Since(a.countdownStart))
 	}
 	if a.phase == complete {
 		return a.receiptView()
@@ -120,7 +120,7 @@ func (a *application) View() tea.View {
 			}
 		}
 		if a.phase != writing {
-			art = orbitFrame(seconds, 0)
+			art = orbitFrame(seconds)
 		}
 		for len(panel) < len(art) {
 			panel = append(panel, "")
@@ -165,7 +165,7 @@ func (a *application) View() tea.View {
 		for _, line := range body {
 			rows = append(rows, inset+line)
 		}
-		return a.screen(a.footer(rows, muted.Render(hint)))
+		return a.particleScreen(a.footer(rows, muted.Render(hint)), seconds)
 	}
 	if a.h < 10 {
 		rows = []string{header}
@@ -186,7 +186,7 @@ func (a *application) View() tea.View {
 	for i := 1; i < len(rows)-1; i++ {
 		rows[i] = inset + rows[i]
 	}
-	return a.screen(rows)
+	return a.particleScreen(rows, seconds)
 }
 
 func transmission(s status, seconds float64) string {

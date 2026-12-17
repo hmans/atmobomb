@@ -19,6 +19,8 @@ func (m review) helpLines() []string {
 	add := func(s string) { lines = append(lines, strings.Split(ansi.Wrap(s, m.width(), ""), "\n")...) }
 	add(gold.Render(mode))
 	add(mint.Render("Accounts"))
+	add("s protects the account now and on future scans.")
+	add("0–5 blocks show the highest rule score. A dash means unscored.")
 	add("↑↓ move   Space select   Enter show or hide details")
 	add("PgUp/PgDn scroll details   ←→ replies")
 	add("i zoom image   o open post   $ costs   q quit")

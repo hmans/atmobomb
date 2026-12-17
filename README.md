@@ -19,6 +19,11 @@ Copy [atombomb.example.toml](atombomb.example.toml) to `atombomb.toml`, set
 With `OPENROUTER_API_KEY` set, scans send text and images to OpenRouter
 and can cost money, even in a dry run. Use `--local` to skip OpenRouter.
 
+Rows start with the highest rule score. Five blocks show the scale.
+A dash means no score. **s** saves an account to your local safe list,
+even in a dry run. Use `atombomb safe` to list entries and
+`atombomb safe remove DID` to remove one.
+
 Use **↑ ↓** to move and **Space** to select. **Enter** toggles details below
 the list. **PgUp/PgDn** scrolls them. **o** opens the post in your browser.
 **Tab** switches to memes. **+** ignores a meme, **-** preselects matching

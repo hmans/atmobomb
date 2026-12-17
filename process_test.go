@@ -121,7 +121,7 @@ func TestReviewLabelsAndResize(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := review{list: p.candidates(demoThread(), false), mode: "LIVE", p: p, w: 80, h: 24}
-	for _, label := range []string{"DEATH", "AI ", "MEME"} {
+	for _, label := range []string{"█████", "AI hostility", "Smiley Face"} {
 		if !strings.Contains(m.View().Content, label) {
 			t.Fatal(label)
 		}
@@ -176,8 +176,8 @@ func TestConfirmationUsesReviewedOrder(t *testing.T) {
 
 func TestOrbitFrames(t *testing.T) {
 	var previous string
-	for _, frame := range []struct{ seconds, charge float64 }{{0, 0}, {.4, 0}, {3.7, 0}, {4, .3}, {4.2, .9}} {
-		rows := orbitFrame(frame.seconds, frame.charge)
+	for _, seconds := range []float64{0, .4, 3.7, 4, 4.2} {
+		rows := orbitFrame(seconds)
 		if len(rows) != 11 {
 			t.Fatal(len(rows))
 		}
@@ -197,7 +197,7 @@ func TestOrbitFrames(t *testing.T) {
 func TestBlastLayout(t *testing.T) {
 	for _, size := range [][2]int{{28, 5}, {46, 10}, {68, 13}, {76, 22}, {108, 38}} {
 		w, h := size[0], size[1]
-		for _, age := range []float64{0, .32, windup, .52, .85, 1.08, 1.6} {
+		for _, age := range []float64{0, .04, .32, .52, .85, 1.08, 1.6} {
 			rows := blastRows(w, h, age, 1.1)
 			if len(rows) != h {
 				t.Fatalf("height %d, want %d", len(rows), h)
@@ -377,6 +377,190 @@ func TestFinaleLetters(t *testing.T) {
 	for _, ch := range "KABOOM!!" {
 		if _, ok := glyphs[ch]; !ok {
 			t.Fatalf("missing finale glyph %c", ch)
+		}
+	}
+}
+
+func TestScanFallout(t *testing.T) {
+	a := &application{phase: scanning, review: review{mode: modeDemo}}
+	for _, size := range [][2]int{{32, 10}, {80, 24}, {120, 40}, {211, 55}} {
+		a.w, a.h = size[0], size[1]
+		rows := make([]string, a.h)
+		rows[2] = mint.Render("Scanning replies")
+		rows[3] = gold.Render("✓  Decisions") + "          40%"
+		render := func(t float64) string { return ansi.Strip(a.particleScreen(append([]string(nil), rows...), t).Content) }
+		frame := render(.32)
+		if frame == render(.62) || frame != render(.32) {
+			t.Fatal("unstable particle clock")
+		}
+		if !strings.Contains(frame, "Scanning replies") || !strings.Contains(frame, "✓  Decisions") || !strings.Contains(frame, "40%") {
+			t.Fatal("covered scan text")
+		}
+		left, right := false, false
+		for _, line := range strings.Split(frame, "\n") {
+			if ansi.StringWidth(line) != a.w {
+				t.Fatalf("width %d: %s", a.w, line)
+			}
+			cells := []rune(line)
+			left = left || strings.TrimSpace(string(cells[:4])) != ""
+			right = right || strings.TrimSpace(string(cells[len(cells)-4:])) != ""
+		}
+		if !left || !right {
+			t.Fatal("empty margins", size)
+		}
+		a.still = true
+		if render(.32) != render(.62) {
+			t.Fatal("motion disabled")
+		}
+		a.still = false
+	}
+}
+
+func TestDryRunBlast(t *testing.T) {
+	p, _ := embeddedPolicy()
+	a := &application{phase: reviewing, review: review{p: p, mode: modeDry, w: 80, h: 24, list: p.candidates(demoThread(), false)}}
+	a.selectSuggestions()
+	a.Update(ctrlB())
+	a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	var cmd tea.Cmd
+	for n := 3; n > 0; n-- {
+		if a.phase != countdown || a.remaining != n || !a.burst.IsZero() {
+			t.Fatal("premature blast")
+		}
+		_, cmd = a.Update(countdownTick{a.countdownStart})
+	}
+	if a.phase != complete || a.burst.IsZero() || cmd == nil {
+		t.Fatal("dry run skipped blast")
+	}
+	if _, ok := cmd().(frame); !ok {
+		t.Fatal("missing frame timer")
+	}
+	a.Update(frame(a.burst.Add(time.Second)))
+	if a.radius <= 0 || !strings.Contains(a.View().Content, "SIMULATION   /   NO CHANGES") {
+		t.Fatal("missing simulation receipt")
+	}
+}
+
+func TestCountdownFallout(t *testing.T) {
+	for _, size := range [][2]int{{32, 10}, {80, 24}, {140, 40}} {
+		a := &application{phase: countdown, remaining: 3, review: review{mode: modeDry, w: size[0], h: size[1]}}
+		previous := 0
+		for i, elapsed := range []time.Duration{100 * time.Millisecond, 1500 * time.Millisecond, 2900 * time.Millisecond} {
+			a.remaining = 3 - i
+			view := ansi.Strip(a.countdownView(elapsed).Content)
+			if !strings.Contains(view, "esc abort") || !strings.Contains(view, "SIMULATION") {
+				t.Fatal(view)
+			}
+			for _, line := range strings.Split(view, "\n") {
+				if ansi.StringWidth(line) != a.w {
+					t.Fatal(line)
+				}
+			}
+			count := 0
+			for _, p := range countdownFallout(a.w, a.h, elapsed.Seconds()) {
+				if p.glyph != 0 {
+					count++
+				}
+			}
+			if count <= previous {
+				t.Fatal("density did not increase", size, previous, count)
+			}
+			previous = count
+		}
+		a.still = true
+		if a.countdownView(0).Content != a.countdownView(2*time.Second).Content {
+			t.Fatal("no-motion countdown animated")
+		}
+	}
+}
+
+func TestParticlesContinueIntoBlast(t *testing.T) {
+	start := time.Unix(100, 0)
+	a := &application{phase: countdown, countdownStart: start, review: review{w: 80, h: 24}}
+	field := func(seconds float64) string {
+		return a.particleScreen(make([]string, a.h), seconds).Content
+	}
+	atZero := field(3)
+	a.phase = writing
+	a.started = start.Add(3 * time.Second)
+	if field(0) != atZero {
+		t.Fatal("particle clock reset during write")
+	}
+	before := field(.5)
+	a.phase = complete
+	a.burst = a.started.Add(500 * time.Millisecond)
+	if field(0) != before || field(.25) == before {
+		t.Fatal("particle clock reset or stopped at ignition")
+	}
+	for _, age := range []float64{0, .05, .2} {
+		rows := blastRows(a.w, a.h-2, age, 0)
+		center := ansi.Strip(rows[a.h/2-2])
+		if !strings.ContainsAny(center, "█▓▒░✦◆✶+") || strings.ContainsAny(ansi.Strip(strings.Join(rows, "")), "ᴗ◉") {
+			t.Fatalf("expected immediate ignition at %.2f: %s", age, center)
+		}
+	}
+}
+
+func TestDebrisTrajectory(t *testing.T) {
+	const w, h = 100, 40
+	field := make([]blastPixel, w*h)
+	const start = 20*w + 60
+	field[start] = blastPixel{'✦', 6}
+	position := func(age float64) (int, int) {
+		best, index := -1, -1
+		for i, p := range blastDebris(field, w, h, age) {
+			if p.glyph != 0 && p.heat > best {
+				best, index = p.heat, i
+			}
+		}
+		if index < 0 {
+			t.Fatalf("lost particle at %.2f", age)
+		}
+		return index % w, index / w
+	}
+	if x, y := position(.01); x != 60 || y != 20 {
+		t.Fatal("moved before shock arrived", x, y)
+	}
+	x, y := position(.24)
+	if x <= 60 || y >= 20 {
+		t.Fatal("missing outward lift", x, y)
+	}
+	if _, late := position(.9); late <= y {
+		t.Fatal("did not fall", y, late)
+	}
+}
+
+func TestCenteredCountdown(t *testing.T) {
+	for _, size := range [][2]int{{32, 10}, {53, 17}, {80, 24}, {119, 35}, {182, 48}} {
+		a := &application{phase: countdown, still: true, review: review{w: size[0], h: size[1], mode: modeLive}}
+		for a.remaining = 3; a.remaining > 0; a.remaining-- {
+			for a.beat = 0; a.beat < 8; a.beat++ {
+				rows := strings.Split(ansi.Strip(a.countdownView(0).Content), "\n")
+				var stripes []int
+				left, right, top, bottom := a.w, 0, a.h, 0
+				for y, row := range rows {
+					if strings.Contains(row, "╱") {
+						stripes = append(stripes, y)
+						first := strings.Index(row, "╱")
+						last := ansi.StringWidth(strings.TrimRight(row, " "))
+						if abs := first + last - a.w; abs < -1 || abs > 1 {
+							t.Fatal("stripe off center", row)
+						}
+					}
+					if strings.Contains(row, "█") {
+						left = min(left, strings.Index(row, "█"))
+						right = max(right, ansi.StringWidth(strings.TrimRight(row, " ")))
+						top = min(top, y)
+						bottom = max(bottom, y)
+					}
+				}
+				if left+right < a.w-1 || left+right > a.w+1 || top+bottom < a.h-2 || top+bottom > a.h {
+					t.Fatal("digit off center", size, a.remaining)
+				}
+				if a.h >= 14 && (len(stripes) != 2 || top-stripes[0] != stripes[1]-bottom || rows[stripes[0]] != rows[stripes[1]]) {
+					t.Fatal("uneven stripes", size, stripes)
+				}
+			}
 		}
 	}
 }

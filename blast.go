@@ -25,19 +25,10 @@ func blastRows(w, h int, age, spring float64) []string {
 		rows = marquee(w, 7, age, true)
 		h -= len(rows)
 	}
-	if age < windup {
-		core := orbitFrame(age, age/windup)
-		for y := range h {
-			i := y - h/2 + len(core)/2
-			line := ""
-			if i >= 0 && i < len(core) {
-				line = strings.Repeat(" ", max(0, (w-25)/2)) + core[i]
-			}
-			rows = append(rows, line)
-		}
-		return rows
-	}
-	return append(rows, fireball(w, h, age-windup, spring)...)
+	// Ignite where the countdown digit was, accounting for the receipt
+	// and marquee above the fireball. The cloud then fills its own area.
+	origin := float64(h-2-len(rows)) / 2
+	return append(rows, fireball(w, h, age, spring, origin)...)
 }
 
 type blastPixel struct {
@@ -45,7 +36,7 @@ type blastPixel struct {
 	heat  int
 }
 
-func fireball(w, h int, t, spring float64) []string {
+func fireball(w, h int, t, spring, origin float64) []string {
 	pixels := make([]blastPixel, w*h)
 	put := func(x, y int, c rune, heat int) {
 		if x >= 0 && x < w && y >= 0 && y < h {
@@ -55,7 +46,7 @@ func fireball(w, h int, t, spring float64) []string {
 	// A short, damped camera kick. The shock front outruns the ejecta.
 	kick := math.Exp(-6 * t)
 	cx := float64(w-1)/2 + math.Round(3*kick*math.Sin(71*t))
-	cy := float64(h-1)*.52 + math.Round(1.6*kick*math.Sin(55*t))
+	cy := origin*kick + float64(h-1)*.52*(1-kick) + math.Round(1.6*kick*math.Sin(55*t))
 	size := min(float64(w)*.5, float64(h)*1.6)
 	for y := range h {
 		for x := range w {

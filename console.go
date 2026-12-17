@@ -81,16 +81,19 @@ func (m review) roster(w, n int) []string {
 	if len(m.list[m.pos].items[m.item].Pictures) > 0 {
 		nav += "  i zoom"
 	}
-	if m.mode != modeDemo && w >= 55 {
+	if w >= ansi.StringWidth(nav)+8 {
+		nav += "  s safe"
+	}
+	if m.mode != modeDemo && w >= 61 {
 		actions += "  o open"
 	}
-	if m.mode != modeDemo && m.meter != nil && w >= 64 {
+	if m.mode != modeDemo && m.meter != nil && w >= 70 {
 		actions += "  $ costs"
 	}
 	if w < 55 {
-		nav = "↑↓ move  space select  ↵ details"
+		nav = "↑↓ move  space select  ↵ details  s safe"
 		if m.detail {
-			nav = "↑↓ move  ↵ close  ←→ replies"
+			nav = "↑↓ move  ↵ close  ←→ replies  s safe"
 		}
 	}
 	if w < 45 {
@@ -179,7 +182,9 @@ func (m review) accountRows(height, w int) []string {
 	for i := start; i < min(len(m.list), start+height); i++ {
 		row := m.list[i]
 		cursor, mark := " ", "[ ]"
-		if m.selected[i] {
+		if row.safe {
+			mark = "   "
+		} else if m.selected[i] {
 			mark = "[x]"
 		}
 		if i == m.pos {
@@ -190,32 +195,23 @@ func (m review) accountRows(height, w int) []string {
 			suffix = fmt.Sprintf(" +%d", row.extra)
 		}
 		// Reserve the same handle column for every category.
-		col := min(31, (w-6)/2, w-13-len(suffix))
+		col := min(31, (w-6)/2, w-16-len(suffix))
 		name := cursor + " " + mark + " " + fit("@"+clean(row.handle), col)
 		if i == m.pos {
 			name = focus.Render(name)
 		} else if m.selected[i] {
 			name = accent.Render(name)
 		}
+		room := w - col - 13 - len(suffix)
 		reason := clean(row.reason)
-		if row.score > 0 {
-			reason = fmt.Sprintf("%.0f%%", 100*row.score)
-		}
-		label := row.badge()
-		room := w - col - 7 - len(suffix)
 		if row.preferred {
-			if room < 10 {
-				label = badRating
+			if room >= 8 {
+				reason = ansi.Truncate(reason, room-4, "…") + " " + badRating
 			} else {
-				if room >= 14 {
-					label += " " + ansi.Truncate(reason, room-11, "…")
-				}
-				label += " " + badRating
+				reason = badRating
 			}
-		} else if room >= 7+min(5, ansi.StringWidth(reason)) {
-			label += " " + reason
 		}
-		rows = append(rows, name+" "+fit(label, room)+muted.Render(suffix))
+		rows = append(rows, name+" "+row.indicator()+" "+fit(reason, room)+muted.Render(suffix))
 	}
 	return rows
 }

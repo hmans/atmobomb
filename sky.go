@@ -145,6 +145,18 @@ func (s sky) block(ctx context.Context, db *sql.DB, password string, ids []strin
 	progress.update(apply, 0, total, fmt.Sprintf("%d skipped", len(ids)-total))
 	for len(writes) > 0 {
 		batch := writes[:min(len(writes), 100)]
+		// Another review may have marked an account safe during a prior batch.
+		if n > 0 {
+			safe := map[string]bool{}
+			if err := protectSafe(ctx, db, s.did, safe); err != nil {
+				return n, err
+			}
+			for _, did := range targets[n : n+len(batch)] {
+				if safe[did] {
+					return n, fmt.Errorf("safe list changed, review remaining accounts again")
+				}
+			}
+		}
 		var result struct {
 			Commit  struct{ CID string }
 			Results []receipt

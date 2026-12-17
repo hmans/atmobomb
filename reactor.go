@@ -46,23 +46,18 @@ func (r *reactor) particle(x, y, radius float64, light int) {
 	}
 }
 
-const windup = .34
-
-func orbitFrame(seconds, charge float64) []string {
+func orbitFrame(seconds float64) []string {
 	var r reactor
-	// A slow precession keeps the three orbital planes readable. During
-	// ignition they speed up and collapse into the nucleus.
-	spin := charge * charge
-	scale := 1 - .84*spin
+	// A slow precession keeps the three orbital planes readable.
 	for i := range 3 {
 		index := float64(i)
-		angle := index*math.Pi/3 + seconds*.18 + spin*1.6
+		angle := index*math.Pi/3 + seconds*.18
 		sin, cos := math.Sincos(angle)
-		phase := seconds*(2.45+.31*index) + index*2.35 + spin*4.8
+		phase := seconds*(2.45+.31*index) + index*2.35
 		tilt := 7.4 + 1.15*math.Sin(seconds*.9+index*2)
 		project := func(t float64) (float64, float64) {
 			sy, cx := math.Sincos(t)
-			x, y := scale*19.4*cx, scale*tilt*sy
+			x, y := 19.4*cx, tilt*sy
 			return x*cos - y*sin, x*sin + y*cos
 		}
 		for k := range 180 {
@@ -98,18 +93,12 @@ func orbitFrame(seconds, charge float64) []string {
 			continue
 		}
 		t := float64(k)*math.Pi/48 - seconds*1.4
-		radius := 6.2 + .55*math.Sin(5*seconds) + charge
+		radius := 6.2 + .55*math.Sin(5*seconds)
 		r.plot(radius*math.Cos(t), radius*math.Sin(t), 5)
 	}
 	face := "◉ᴗ◉"
 	if math.Mod(seconds, 3.8) > 3.64 {
 		face = "−ᴗ−"
-	}
-	if charge > 0 {
-		face = "●o●"
-	}
-	if charge > .55 {
-		face = ">o<"
 	}
 	rows := make([]string, len(r))
 	for y, row := range r {

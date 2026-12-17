@@ -58,5 +58,6 @@ func (a *application) receiptView() tea.View {
 	if a.burst.IsZero() {
 		return a.screen(rows)
 	}
-	return a.screen(append(rows, blastRows(w, a.h-len(rows), age, a.radius)...))
+	rows = append(rows, blastRows(w, a.h-len(rows), age, a.radius)...)
+	return a.particleScreen(rows, age)
 }

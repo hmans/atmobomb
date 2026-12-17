@@ -39,6 +39,8 @@ func openDatabase(path string) (*sql.DB, error) {
  owner TEXT NOT NULL, template TEXT NOT NULL, action TEXT NOT NULL CHECK(action IN ('suggest','ignore')),
  PRIMARY KEY(owner,template));
  CREATE TABLE IF NOT EXISTS memes(fingerprint INTEGER PRIMARY KEY, created INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS safe_accounts (
+ owner TEXT NOT NULL, subject TEXT NOT NULL, handle TEXT NOT NULL, PRIMARY KEY(owner,subject));
  CREATE TABLE IF NOT EXISTS accounts (
    did TEXT PRIMARY KEY, head TEXT NOT NULL, follows BLOB NOT NULL, blocks BLOB NOT NULL
  );
@@ -163,6 +165,9 @@ func (s sky) snapshot(ctx context.Context, db *sql.DB, beforeWrite bool, progres
 			for _, id := range ids {
 				g.protected[id] = true
 			}
+		}
+		if err := protectSafe(ctx, db, s.did, g.protected); err != nil {
+			return graph{}, err
 		}
 		return g, nil
 	}

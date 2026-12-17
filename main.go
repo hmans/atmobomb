@@ -85,10 +85,15 @@ func newCommand() *cobra.Command {
 	f.BoolVar(&o.still, "no-motion", false, "disable animations and skip the demo intro")
 	f.BoolVar(&o.all, "all", false, "include accounts below thresholds")
 	f.BoolVar(&o.cached, "cached", false, "reuse a saved thread without refreshing posts or calling OpenRouter")
-	f.StringVar(&o.path, "config", "", "read TOML settings from this file (default ./atombomb.toml)")
-	f.StringVar(&o.account, "account", "", "override the configured Bluesky handle")
+	cmd.PersistentFlags().StringVar(&o.path, "config", "", "read TOML settings from this file (default ./atombomb.toml)")
+	cmd.PersistentFlags().StringVar(&o.account, "account", "", "override the configured Bluesky handle")
 	cmd.MarkFlagsMutuallyExclusive("demo", "live", "cached")
+	cmd.AddCommand(safeCommand(&o))
 	return cmd
+}
+
+func (o options) handle(p policy) string {
+	return cmp.Or(o.account, os.Getenv("BSKY_HANDLE"), p.Handle)
 }
 
 func (o options) run(parent context.Context, link string) error {
@@ -99,7 +104,7 @@ func (o options) run(parent context.Context, link string) error {
 	if o.images != nil {
 		p.Images.Enabled = *o.images
 	}
-	handle := cmp.Or(o.account, os.Getenv("BSKY_HANDLE"), p.Handle)
+	handle := o.handle(p)
 	if !o.demo && handle == "" {
 		return fmt.Errorf("set handle in atombomb.toml or pass --account")
 	}

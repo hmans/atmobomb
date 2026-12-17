@@ -136,7 +136,7 @@ func (m review) detailLines(w, height int) []string {
 			section("Other replies", strings.Join(more, "\n"))
 		}
 	}
-	if len(r.Pictures) > 0 {
+	if r.scored {
 		var scores []string
 		for _, rule := range m.p.Rules {
 			if v, ok := r.Scores[rule.ID]; ok {

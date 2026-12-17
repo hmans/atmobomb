@@ -46,6 +46,10 @@ type review struct {
 func (m review) Init() tea.Cmd { return nil }
 
 func (m *review) toggle(i int) {
+	if m.list[i].safe {
+		m.flash("Safe accounts cannot be selected")
+		return
+	}
 	if m.selected[i] {
 		delete(m.selected, i)
 		return
@@ -64,7 +68,7 @@ func (m *review) confirmSelection() {
 	}
 	m.pending = make([]int, 0, len(m.selected))
 	for i := range m.list {
-		if m.selected[i] {
+		if m.selected[i] && !m.list[i].safe {
 			m.pending = append(m.pending, i)
 		}
 	}
@@ -167,6 +171,8 @@ func (m review) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		c := &m.list[m.pos]
 		switch key {
+		case "s":
+			m.markSafe()
 		case "$":
 			m.costs = m.meter != nil
 		case "i":

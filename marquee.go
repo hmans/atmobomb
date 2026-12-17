@@ -12,7 +12,7 @@ func marquee(width, height int, seconds float64, finale bool) []string {
 			pixels[y*width+x] = blastPixel{c, color}
 		}
 	}
-	age := seconds - windup
+	age := seconds
 	word := titleWord
 	if finale && age > .43 {
 		word = "KABOOM!!"
